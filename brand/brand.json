@@ -12,5 +12,9 @@
   "signup": "https://sybainsurance.com/signup?from=extension&ext_id=afdooipifnhilpppfepjfbfkmgfipmph",
   "shield_id": "afdooipifnhilpppfepjfbfkmgfipmph",
   "update_key": "3FJ4U07LN2Y/UTnoTfDy1OnNcbjakz7c2YJMRBfqdWU=",
-  "windows_guid": "DC3013C4-4995-4EF5-BEEB-8AE4504CC6CE"
+  "windows_guid": "DC3013C4-4995-4EF5-BEEB-8AE4504CC6CE",
+  "agent_release": "https://github.com/HenryVantieghem/syba-browser/releases/download/agent-0.11.0",
+  "agent_file": "syba-agent-0.11.0-macos-arm64.tar.gz",
+  "agent_upstream_sha256": "8d9a15df77539fc7eb9d76d266f27c5472f2c057622872f11d6d94c2e5f87124",
+  "agent_sha256": "bc123496150db24d2d9be41edb733094534e27f226e149bdeb9935f2dcbb6e81"
 }

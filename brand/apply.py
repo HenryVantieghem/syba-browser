@@ -354,6 +354,32 @@ def light_defaults(tree):
     )
 
 
+def agents(tree):
+    """Bring your own agent: Settings › Plugins › Command Line installs our packing of Ardia's command (agent/pack.py)."""
+    pin = tree.path("apps/browser/official-plugins.json")
+    catalog = json.loads(pin.read_text())
+    command, = catalog["plugins"]
+    ours = command["artifacts"]["macos-arm64"]
+    if command["name"] != "cli" or ours["sha256"] != BRAND["agent_upstream_sha256"]:
+        die("Ardia pinned another agent command; run agent/pack.py on it and update brand.json")
+    ours.update(file=BRAND["agent_file"], sha256=BRAND["agent_sha256"])
+    command.update(
+        blurb="Let Claude Code, Codex or your own scripts use this browser.",
+        release=BRAND["agent_release"],
+        artifacts={"macos-arm64": ours},
+        reservedPrograms=["ardia", "syba"],
+        example="syba tabs",
+    )
+    del command["telemetry"]
+    pin.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
+    # The command reads settings beside the data it is pointed at, so the browser does too, not from ~/.config/ardia.
+    tree.replace(
+        "crates/ardia-app/src/plugins/folders.rs",
+        "    if scratch {\n        return data_dir.join(\"config\");\n    }\n    let config_home",
+        "    if scratch || !cfg!(target_os = \"linux\") {\n        return data_dir.join(\"config\");\n    }\n    let config_home",
+    )
+
+
 def shield(tree):
     tree.replace("crates/ardia-app/src/lib.rs", "pub mod sync_status;\n", "pub mod syba_shield;\npub mod sync_status;\n")
     tree.replace(
@@ -524,6 +550,7 @@ def main():
     setup_codes_off(tree)
     safer_defaults(tree)
     light_defaults(tree)
+    agents(tree)
     shield(tree)
     watch(tree)
     account(tree)

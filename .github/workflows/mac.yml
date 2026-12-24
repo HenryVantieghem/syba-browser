@@ -10,8 +10,13 @@ permissions:
 
 jobs:
   compile:
-    name: Compile
-    runs-on: macos-26
+    name: Compile on ${{ matrix.image }}
+    # GitHub is often short of macos-26 machines, so an older image tries at the same time. Either result is good.
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-26, macos-15]
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -28,6 +33,7 @@ jobs:
       - name: Get the engine and the shader compiler
         run: |
           set -euo pipefail
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           xcodebuild -version
           work/ardia/scripts/build-gpui-macos.sh --print-framework
           work/ardia/scripts/ci/metal-toolchain.sh
@@ -42,7 +48,7 @@ jobs:
           tar -C out -czf mac-binary.tar.gz release SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: mac-binary
+          name: mac-binary-${{ matrix.image }}
           path: mac-binary.tar.gz
           compression-level: 0
           retention-days: 7

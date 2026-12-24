@@ -24,7 +24,7 @@ has changed it.
 | `brand/` | Name, icons, links, safer defaults, extra blocklists |
 | `overlay/` | New source files: the watcher, the sign-in step |
 | `agent/` | Packs Ardia's agent command for this browser |
-| `scripts/` | Compiles, packages, signs and releases the Mac app |
+| `scripts/` | Compiles, packages, signs and releases the Mac app; `release-when-compiled.sh` does it from a cloud compile |
 | `.github/workflows/windows.yml` | Builds and tests the Windows installer |
 
 ## Build it on a Mac

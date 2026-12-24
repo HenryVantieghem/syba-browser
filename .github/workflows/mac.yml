@@ -1,0 +1,48 @@
+name: Mac compile
+
+# Compiles the browser for Apple silicon and keeps the result as an artifact. Nothing is signed here: the keys never
+# leave the release Mac, where scripts/release-mac.sh packages, signs and notarizes these files.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get Ardia at the pinned commit
+        run: |
+          set -euo pipefail
+          . ./upstream.env
+          git clone --quiet --depth 1 --branch "$ARDIA_TAG" https://github.com/ardia-browser/ardia work/ardia
+          test "$(git -C work/ardia rev-parse HEAD)" = "$ARDIA_COMMIT"
+      - name: Put SYBA's name on it
+        run: python3 brand/apply.py work/ardia
+      - name: Get the engine and the shader compiler
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          work/ardia/scripts/build-gpui-macos.sh --print-framework
+          work/ardia/scripts/ci/metal-toolchain.sh
+      - name: Compile
+        run: CARGO_TARGET_DIR="$PWD/work/target" DISK_FLOOR_GB=3 scripts/build-mac-binary.sh work/ardia
+      - name: Collect
+        run: |
+          set -euo pipefail
+          mkdir -p out/release
+          cp work/target/release/ardia work/target/release/*.dylib out/release/
+          (cd out/release && shasum -a 256 *) | tee out/SHA256SUMS
+          tar -C out -czf mac-binary.tar.gz release SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-binary
+          path: mac-binary.tar.gz
+          compression-level: 0
+          retention-days: 7

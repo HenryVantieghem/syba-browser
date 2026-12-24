@@ -49,11 +49,18 @@ const checks = [];
 const check = (name, ok, seen) => { checks.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `: ${JSON.stringify(seen)}`}`); };
 
 const settings = await open(`chrome-extension://${SHIELD}/options/options.html`, "shield",
-  "({ version: globalThis.chrome?.runtime?.getManifest?.().version })", (seen) => seen?.version);
-check(`Shield ${settings?.version} is built in`, Boolean(settings?.version), settings);
+  `(async () => ({ version: chrome.runtime.getManifest().version, lists: await chrome.declarativeNetRequest.getEnabledRulesets(),
+    learned: (await chrome.declarativeNetRequest.getDynamicRules()).length }))()`, (seen) => seen?.version);
+check(`Shield ${settings?.version} is built in (lists: ${settings?.lists?.join(", ")}; ${settings?.learned} learned rules)`, Boolean(settings?.version), settings);
 
-const scam = await open("https://secure-paypal-login.cf/", "phishing", PAGE, (seen) => seen?.url?.startsWith(`chrome-extension://${SHIELD}/`) && seen.text);
-check("a phishing address is stopped by SYBA", Boolean(scam?.url?.startsWith(`chrome-extension://${SHIELD}/`)), scam);
+const stopped = (seen) => Boolean(seen?.url?.startsWith(`chrome-extension://${SHIELD}/blocked/`) && seen.text);
+const started = Date.now();
+let scam;
+for (let tries = 0; tries < 6 && !stopped(scam); tries += 1) {
+  scam = await open(`https://secure-paypal-login.cf/?try=${tries}`, "phishing", PAGE, stopped, 8);
+  if (!stopped(scam)) console.log(`      try ${tries + 1}, ${Math.round((Date.now() - started) / 1000)} s after the first: ${scam?.url}`);
+}
+check("a phishing address is stopped by SYBA", stopped(scam), scam);
 
 const normal = await open("https://example.com/", "normal", PAGE, (seen) => seen?.title === "Example Domain");
 check("a normal page opens", normal?.title === "Example Domain", normal);

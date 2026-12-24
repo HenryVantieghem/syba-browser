@@ -31,11 +31,19 @@ notarize "$stem.zip"
 xcrun stapler staple "$app"
 rm "$stem.zip"; ditto -c -k --keepParent "$app" "$stem.zip"
 
-staging="$out/.dmg"; rm -rf "$staging"; mkdir "$staging"
+staging="$out/.dmg"; raw="$out/.raw.dmg"; mount="$out/.mount"
+rm -rf "$staging" "$raw" "$mount"; mkdir "$staging" "$mount"
 cp -Rc "$app" "$staging/"; ln -s /Applications "$staging/Applications"
 cp "$app/Contents/Resources/AppIcon.icns" "$staging/.VolumeIcon.icns"
-hdiutil create -volname "$name" -srcfolder "$staging" -format ULFO -ov "$stem.dmg" >/dev/null
+cp "$1/scripts/dmg/background.tiff" "$staging/.background.tiff"
+python3 "$here/brand/dmg_layout.py" "$1/scripts/dmg/DS_Store" "$name" "$staging/.DS_Store"
+hdiutil create -quiet -volname "$name" -srcfolder "$staging" -format UDRW -ov "$raw"
 rm -rf "$staging"
+hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$mount" "$raw"
+SetFile -a C "$mount"  # shows the volume's own icon
+hdiutil detach -quiet "$mount" || { sleep 5; hdiutil detach -quiet "$mount"; }
+hdiutil convert -quiet "$raw" -format ULFO -ov -o "$stem.dmg"
+rm -rf "$raw" "$mount"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$stem.dmg"
 notarize "$stem.dmg"
 xcrun stapler staple "$stem.dmg"

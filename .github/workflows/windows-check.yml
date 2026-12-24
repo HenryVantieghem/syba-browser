@@ -1,0 +1,60 @@
+name: Windows protection check
+
+# Installs a finished installer on a clean Windows machine and checks that the browser protects there.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Number of the "Windows installer" run to check
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    name: Install it and try a phishing address
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: SYBA-Browser-windows-x64
+          path: installer
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Install
+        shell: pwsh
+        run: |
+          $setup = (Get-Item installer/*-setup.exe).FullName
+          $run = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "the installer ended with $($run.ExitCode)" }
+          $app = "$env:LOCALAPPDATA\Programs\SYBA Browser"
+          Get-AuthenticodeSignature "$app\SYBA.exe" | Format-List Status
+          # Only a copy marked as a test build opens the debugging port.
+          Copy-Item -Recurse $app "$env:RUNNER_TEMP\copy"
+          Set-Content "$env:RUNNER_TEMP\copy\Ardia.test-build" ""
+      - name: Try it
+        shell: pwsh
+        run: |
+          $env:ARDIA_DATA_DIR = "$env:RUNNER_TEMP\profile"; $env:ARDIA_REMOTE_DEBUGGING_PORT = "9377"; $env:RUST_LOG = "info"
+          $app = Start-Process "$env:RUNNER_TEMP\copy\SYBA.exe" -ArgumentList "--no-onboarding" -PassThru
+          node tests/protection.mjs 9377 pictures
+          $code = $LASTEXITCODE
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $shot = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+          [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+          $shot.Save("$PWD\pictures\screen.png")
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          exit $code
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: ignore

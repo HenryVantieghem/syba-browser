@@ -23,13 +23,14 @@ jobs:
           test "$(git -C work/ardia rev-parse HEAD)" = "$ARDIA_COMMIT"
       - name: Put SYBA's name on it
         run: python3 brand/apply.py work/ardia
-      - name: Bundle SYBA Shield from the Chrome Web Store
+      - name: Bundle SYBA Shield
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          id=$(python3 -c 'import json; print(json.load(open("brand/brand.json"))["shield_id"])')
-          curl -fsSL -o work/shield.crx "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=150.0.0.0&acceptformat=crx3&x=id%3D$id%26uc"
-          mkdir work/store && (cd work/store && unzip -q ../shield.crx || test -f manifest.json)
-          python3 shield/bundle.py work/store work/syba-shield
+          gh release download shield --pattern syba-shield.zip --dir work
+          mkdir work/shield && unzip -q work/syba-shield.zip -d work/shield
+          python3 shield/bundle.py work/shield work/syba-shield
       - name: Get uBlock Origin and turn on the extra lists
         run: |
           set -euo pipefail

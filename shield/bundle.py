@@ -124,6 +124,8 @@ def main():
     if extension_id(key) != BRAND["shield_id"]:
         die("store-public-key.txt isn't the key of the store extension")
     manifest = json.loads((source / "manifest.json").read_text())
+    if "syba: ['syba.io', 'sybainsurance.com']" not in (source / "lib" / "kit-signals.js").read_text():
+        die("this Shield calls sybainsurance.com's own sign-in page phishing; use commit aef6e4b or later")
     manifest["key"] = key
     manifest["permissions"] += [
         name for name in manifest.pop("optional_permissions") if name != "declarativeNetRequestFeedback"

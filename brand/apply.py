@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Turn a clean Ardia checkout into SYBA Browser. Usage: apply.py <ardia checkout>
+
+Every edit names the text it expects. When upstream moves that text, this stops and names the
+file, so a version bump never ships half branded.
+"""
+import base64
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+BRAND = json.loads((HERE / "brand.json").read_text())
+NAME, APP = BRAND["name"], BRAND["app_name"]
+UPSTREAM = dict(
+    line.split("=", 1) for line in (ROOT / "upstream.env").read_text().splitlines() if "=" in line
+)
+WORD = r"(?<![A-Za-z0-9_]){}(?![A-Za-z0-9_])"
+
+RUST_TOKEN = re.compile(
+    r"//[^\n]*|/\*.*?\*/|r(#*)\".*?\"\1|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])'", re.S
+)
+C_TOKEN = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])'", re.S)
+
+KEEP = {
+    '"X-Ardia-Key"',
+    '"Ardia.build.json"',
+    '"Ardia.DockedDevToolsFocused"',
+    '"Ardia.transportLoss"',
+}
+KEEP_IN = {
+    ("crates/ardia-app/src/control_protocol.rs", '"Ardia"'),
+    ("crates/ardia-engine/src/engine_api.rs", '"Ardia"'),
+}
+EXACT = {
+    '"Ardia.Browser"': f'"{BRAND["windows_app_id"]}"',
+    '"Ardia.lnk"': f'"{APP}.lnk"',
+    '"Ardia-Setup-"': '"SYBA-Browser-Setup-"',
+    '"Ardia GPUI"': f'"{APP} Dev"',
+    '"Library/Application Support/Ardia/CLI"': f'"Library/Application Support/{APP}/CLI"',
+    '"Library/Application Support/Ardia/Programs"': f'"Library/Application Support/{APP}/Programs"',
+    '"Library/Mobile Documents/com~apple~CloudDocs/Ardia Sync"': f'"Library/Mobile Documents/com~apple~CloudDocs/{APP} Sync"',
+}
+
+
+def die(message):
+    sys.exit(f"apply.py: {message}")
+
+
+def rename(text):
+    text = re.sub(r"\b([Aa])n (Little )?" + WORD.format("Ardia"), r"\1 \2" + NAME, text)
+    return re.sub(WORD.format("Ardia"), NAME, text)
+
+
+def rename_literals(text, token, rel=""):
+    def swap(match):
+        literal = match.group(0)
+        if literal.startswith(("//", "/*", "'")) or "Ardia" not in literal:
+            return literal
+        if literal in KEEP or (rel, literal) in KEEP_IN:
+            return literal
+        return EXACT.get(literal) or rename(literal)
+
+    return token.sub(swap, text)
+
+
+class Tree:
+    def __init__(self, root):
+        self.root = root
+        self.edits = 0
+
+    def path(self, rel):
+        path = self.root / rel
+        if not path.is_file():
+            die(f"{rel} is gone upstream")
+        return path
+
+    def replace(self, rel, old, new, count=1):
+        path = self.path(rel)
+        text = path.read_text()
+        found = text.count(old)
+        if found != count:
+            die(f"{rel}: expected {count} of {old[:70]!r}, found {found}")
+        path.write_text(text.replace(old, new))
+        self.edits += count
+
+    def drop(self, rel, start, end):
+        path = self.path(rel)
+        text = path.read_text()
+        if text.count(start) != 1 or end not in text[text.index(start):]:
+            die(f"{rel}: expected one block starting {start[:70]!r}")
+        first = text.index(start)
+        path.write_text(text[:first] + text[text.index(end, first) + len(end):])
+        self.edits += 1
+
+    def literals(self):
+        changed = 0
+        for path in sorted((self.root / "crates").rglob("*")):
+            rel = str(path.relative_to(self.root))
+            if "/ardia-web-demo/" in rel or "/ardia-mobile" in rel or not path.is_file():
+                continue
+            token = {".rs": RUST_TOKEN, ".mm": C_TOKEN, ".swift": C_TOKEN}.get(path.suffix)
+            if token is None:
+                continue
+            before = path.read_text()
+            after = rename_literals(before, token, rel)
+            if after != before:
+                path.write_text(after)
+                changed += 1
+        if changed < 100:
+            die(f"only {changed} source files named the browser; the string pass is broken")
+        for rel in (
+            "crates/ardia-ui/src/i18n/zh_hans.json",
+            "crates/ardia-ui/src/settings/whats_sent.json",
+            "crates/ardia-app/src/control_ops/setting_schemas.json",
+            "crates/ardia-app/resources/Ardia.sdef",
+        ):
+            path = self.path(rel)
+            path.write_text(rename(path.read_text()))
+
+
+def identity(tree):
+    plist = "crates/ardia-app/resources/Info.plist"
+    tree.replace(plist, "<string>dev.ardia.browser</string>", f"<string>{BRAND['bundle_id']}</string>")
+    path = tree.path(plist)
+    text = path.read_text()
+    text = text.replace(
+        "<key>CFBundleDisplayName</key>\n\t<string>Ardia</string>",
+        f"<key>CFBundleDisplayName</key>\n\t<string>{APP}</string>",
+    ).replace(
+        "<key>CFBundleName</key>\n\t<string>Ardia</string>",
+        f"<key>CFBundleName</key>\n\t<string>{APP}</string>",
+    )
+    text = re.sub(WORD.format("Ardia") + r"(?!\.sdef)", NAME, text)
+    if text.count(f"<string>{APP}</string>") != 2 or "Ardia.sdef" not in text:
+        die("Info.plist no longer has the names this expects")
+    path.write_text(text)
+    cli = "crates/ardia-app/src/cli/mod.rs"
+    tree.replace(cli, 'DEV_BUNDLE_ID: &str = "dev.ardia.browser"', f'DEV_BUNDLE_ID: &str = "{BRAND["bundle_id"]}.dev"')
+    tree.replace(cli, 'RELEASE_BUNDLE_ID: &str = "com.ardia.browser"', f'RELEASE_BUNDLE_ID: &str = "{BRAND["bundle_id"]}"')
+    tree.replace(
+        "crates/ardia-app/src/cli/windows.rs",
+        '.unwrap_or_else(|| home.join("AppData/Local"))\n        .join("SYBA")',
+        f'.unwrap_or_else(|| home.join("AppData/Local"))\n        .join("{APP}")',
+    )
+
+
+def servers(tree):
+    home, support = BRAND["home"], BRAND["support"]
+    tree.replace("crates/ardia-app/src/menu_bridge.rs", "https://ardia.dev/release-notes", f"{home}")
+    tree.replace("crates/ardia-app/src/menu_bridge.rs", "https://github.com/ardia-browser/ardia/issues/new", support)
+    commands = "crates/ardia-app/src/app_commands.rs"
+    upstream = f"https://github.com/ardia-browser/ardia/blob/{UPSTREAM['ARDIA_TAG']}"
+    tree.replace(
+        commands,
+        """pub fn about_links(version: &str) -> [(&'static str, String); 3] {
+    [
+        ("Source code", format!("{REPOSITORY}/tree/v{version}")),
+        ("License", format!("{REPOSITORY}/blob/v{version}/LICENSE")),
+        ("Credits", format!("{REPOSITORY}/blob/v{version}/NOTICE")),
+    ]""",
+        f"""pub fn about_links(_: &str) -> [(&'static str, String); 3] {{
+    [
+        ("Source code", "{BRAND['source']}".to_owned()),
+        ("License", "{upstream}/LICENSE".to_owned()),
+        ("Credits", "{upstream}/NOTICE".to_owned()),
+    ]""",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/settings/panes.rs",
+        'format!("https://github.com/ardia-browser/ardia/tree/v{version}")',
+        f'"{BRAND["source"]}".to_owned()',
+    )
+    tree.replace("crates/ardia-app/src/adopt/refusal.rs", "from ardia.dev and", "from sybainsurance.com/browser and")
+    release = "crates/ardia-app/resources/release/Info.plist"
+    tree.replace(release, "https://ardia.dev/appcast.xml", BRAND["updates"] + "appcast.xml")
+    tree.replace(release, "gi1pBCemmSVpHM36dT5BJPPTcKC98QwS19mztCTyd4s=", BRAND["update_key"])
+    tree.replace(release, "https://ardia.dev/release-notes", home)
+    tree.replace(release, "https://github.com/ardia-browser/ardia/issues/new?body=%s", support)
+    path = tree.path(release)
+    path.write_text(rename(path.read_text()))
+    core = "packages/core-rs/crates/ardia-update-core/src"
+    key = ", ".join(f"0x{byte:02x}" for byte in base64.b64decode(BRAND["update_key"]))
+    tree.drop(f"{core}/manifest.rs", "pub const LINUX_UPDATE_PUBLIC_KEY: ", "];\n")
+    tree.replace(
+        f"{core}/manifest.rs",
+        'const VERSION_PREFIX: &str = "version ";\n',
+        f'pub const LINUX_UPDATE_PUBLIC_KEY: [u8; PUBLIC_KEY_BYTES] = [{key}];\n\nconst VERSION_PREFIX: &str = "version ";\n',
+    )
+    tree.replace(f"{core}/windows.rs", "https://github.com/ardia-browser/ardia/releases/download/", BRAND["updates"])
+    tree.replace("crates/ardia-ui/src/report/state.rs", "https://ardia.dev/api/feedback", BRAND["feedback"])
+    windows = "crates/ardia-app/src/windows_updates.rs"
+    tree.replace(
+        windows,
+        'pub const RELEASE_FEED: &str = "https://github.com/ardia-browser/ardia/releases/latest/download/";',
+        f'pub const RELEASE_FEED: &str = "{BRAND["updates"]}";',
+    )
+    tree.replace(
+        windows,
+        'pub const RELEASE_HOSTS: [&str; 3] = [\n    "github.com",',
+        'pub const RELEASE_HOSTS: [&str; 4] = [\n    "sybainsurance.com",\n    "github.com",',
+    )
+
+
+def windows_installer(tree):
+    """Its own program id, folders and file types, so it installs beside Ardia instead of over it."""
+    folder = "scripts/windows"
+    installer = f"{folder}/installer/Ardia.iss"
+    tree.replace(installer, "AppId={{47A92F18-32B0-4548-A1EF-72C217FE1836}", "AppId={{" + BRAND["windows_guid"] + "}")
+    tree.replace(installer, "AppPublisherURL=https://ardia.dev", f"AppPublisherURL={BRAND['home']}")
+    tree.replace(installer, "AppSupportURL=https://github.com/ardia-browser/ardia/issues", f"AppSupportURL={BRAND['support']}")
+    kept = re.compile(r"(Ardia\.build\.json|Ardia\.test-build|installer\\Ardia\.iss|inputs\\Ardia\.ico)")
+    files = [*sorted((tree.root / folder).glob("*.ps1")), tree.path(installer), tree.path(f"{folder}/release-files.ps1")]
+    for path in dict.fromkeys(files):
+        parts = kept.split(path.read_text())
+        for index in range(0, len(parts), 2):
+            part = parts[index].replace("Ardia.Browser", BRAND["windows_app_id"]).replace("ArdiaHTM", "SYBAHTM")
+            part = part.replace("Ardia-Setup-", "SYBA-Browser-Setup-").replace('"Ardia-', '"SYBA-Browser-')
+            part = re.sub(r"(Programs\\|autoprograms\}\\|autodesktop\}\\|Software\\)Ardia\b", rf"\1{APP}", part)
+            parts[index] = rename(part)
+        path.write_text("".join(parts))
+    tree.replace(installer, "\nAppName=SYBA\n", f"\nAppName={APP}\n")
+    tree.replace(installer, "UninstallDisplayName=SYBA\n", f"UninstallDisplayName={APP}\n")
+    tree.replace("crates/ardia-app/src/system_setup/mod.rs", '"ArdiaHTM"', '"SYBAHTM"', count=4)
+    tree.replace("crates/ardia-app/src/system_setup/mod.rs", '"ardiahtm"', '"sybahtm"')
+    key = base64.b64encode(bytes.fromhex("302a300506032b6570032100") + base64.b64decode(BRAND["update_key"])).decode()
+    tree.path(f"{folder}/windows-update.pem").write_text(
+        f"-----BEGIN PUBLIC KEY-----\n{key}\n-----END PUBLIC KEY-----\n"
+    )
+
+
+def telemetry_off(tree):
+    client = "crates/ardia-telemetry/src/client.rs"
+    tree.replace(client, "events: url_override.is_some() || shipped,", "events: url_override.is_some(),")
+    tree.replace(client, "daily: url_override.is_some() || shipped,", "daily: url_override.is_some(),")
+    tree.replace(client, "        let shipped = !info.dev && !info.isolated;\n", "")
+    tree.replace(client, "pub fn new(info: &AppInfo, url_override", "pub fn new(_: &AppInfo, url_override")
+    tree.replace(client, '"https://ardia.dev/otel/v1/logs"', '"https://telemetry.invalid/"')
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/mod.rs",
+        """            let extras = self.host.ntp_extras();
+            let choice = extras.telemetry;
+            if !extras.existing_user && !choice.decided && !choice.ask_done && !choice.sharing {
+                self.host
+                    .set_sharing(true, ardia_telemetry::SharingSource::Onboarding, None);
+            }
+""",
+        "",
+    )
+
+
+    asks = "crates/ardia-state/src/ntp_extras.rs"
+    tree.replace(
+        asks,
+        "pub fn telemetry_ask_due(&self, incognito: bool, onboarding: bool) -> bool {\n        !self.telemetry.decided",
+        "pub fn telemetry_ask_due(&self, incognito: bool, onboarding: bool) -> bool {\n"
+        "        const COLLECTS: bool = false;\n        COLLECTS && !self.telemetry.decided",
+    )
+    tree.drop(
+        "crates/ardia-ui/src/settings/rows.rs",
+        '    row("general.shareDiagnostics",',
+        "telemetry data collection analytics usage data what's sent\"),\n",
+    )
+
+
+def setup_codes_off(tree):
+    """Setup codes come from a demo on ardia.dev, which SYBA doesn't run."""
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/screens.rs",
+        "        if id == QuestionId::Source {\n            out.push(self.setup_code_link(cx));\n        }\n",
+        "",
+    )
+    tree.drop(
+        "crates/ardia-ui/src/onboarding/setup_screen.rs",
+        "    pub(crate) fn setup_code_link(",
+        "\n    }\n\n",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/settings/panes.rs",
+        """                                if row.id == "general.importBrowser" {
+                                    shown.push(crate::settings::extras::setup_code_row(view));
+                                }
+""",
+        "",
+    )
+
+
+def safer_defaults(tree):
+    settings = "crates/ardia-state/src/settings.rs"
+    tree.replace(settings, '"searchEngine" => String = "google".to_owned()', '"searchEngine" => String = "duckduckgo".to_owned()')
+    tree.replace(settings, '"cliControl" => bool = true', '"cliControl" => bool = false')
+    tree.replace(settings, '"webKitFraudWarnings" => bool = false', '"webKitFraudWarnings" => bool = true')
+
+
+def shield(tree):
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod sync_status;\n", "pub mod syba_shield;\npub mod sync_status;\n")
+    tree.replace(
+        "crates/ardia-app/src/reconcile.rs",
+        "                self.content_blocker_profile_loaded(profile, id);\n",
+        "                self.content_blocker_profile_loaded(profile, id);\n"
+        "                self.syba_shield_profile_loaded(profile, id);\n",
+        count=2,
+    )
+    tree.replace(
+        "crates/ardia-app/src/extensions.rs",
+        "    icons::rows(reply)\n        .iter()\n",
+        "    crate::syba_shield::with_row(icons::rows(reply))\n        .iter()\n",
+    )
+
+
+def watch(tree):
+    state = "crates/ardia-state/src/settings.rs"
+    line = '    webkit_fraud_warnings: "webKitFraudWarnings" => bool = true, any, false;\n'
+    tree.replace(state, line, line + '    syba_watch: "sybaWatch" => bool = false, any, false;\n')
+    tree.replace(state, "const LOCAL_ONLY_KEYS: [&str; 19] = [\n", 'const LOCAL_ONLY_KEYS: [&str; 20] = [\n    "sybaWatch",\n')
+    tree.replace("crates/ardia-app/src/config_settings/excluded.rs", "&[&str] = &[\n", '&[&str] = &[\n    "sybaWatch",\n')
+    path = tree.path("crates/ardia-app/src/control_ops/setting_schemas.json")
+    schemas = path.read_text()
+    marker = ' {\n  "key": "launchActions",'
+    if schemas.count(marker) != 1:
+        die("setting_schemas.json no longer lists launchActions once")
+    path.write_text(schemas.replace(marker, """ {
+  "key": "sybaWatch",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": false,
+  "why": "sybaWatch can't be set from the ardia command yet",
+  "synced": false
+ },
+""" + marker))
+    tree.replace(
+        "crates/ardia-ui/src/settings/rows.rs",
+        '    row("general.blockAds", General,',
+        '    row("general.sybaWatch", General, "Protection", "Watch this whole Mac", Toggle("sybaWatch"))\n'
+        '        .says("Checks your screen, email and network for scams, in every app. Keeps watching after you close the browser.")\n'
+        '        .keys("syba agent guard phishing scam screen email network always on monitor")\n'
+        '        .when(When::MacOnly, ""),\n'
+        '    row("general.blockAds", General,',
+    )
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod syba_shield;\n", "pub mod syba_shield;\npub mod syba_watch;\n")
+    tree.replace(
+        "crates/ardia-app/src/reconcile.rs",
+        "        if crate::webkit::page::set_fraud_warnings(",
+        "        self.reconcile_syba_watch(state.settings.syba_watch);\n"
+        "        if crate::webkit::page::set_fraud_warnings(",
+    )
+
+
+def account(tree):
+    onboarding = "crates/ardia-ui/src/onboarding"
+    tree.replace(
+        f"{onboarding}/mod.rs",
+        "cx.plugins_offered = plugins_step::shown(self.official_plugins.as_deref());",
+        "cx.plugins_offered = true;",
+    )
+    tree.replace(f"{onboarding}/mod.rs", "    pub(crate) official_plugins: Option<Vec<crate::host::OfficialPlugin>>,\n", "")
+    tree.replace(f"{onboarding}/mod.rs", "        let official_plugins = host.official_plugins();\n", "")
+    tree.replace(f"{onboarding}/mod.rs", "            official_plugins,\n", "")
+    tree.replace(
+        f"{onboarding}/mod.rs",
+        "        if topics.contains(crate::host_data::HostTopics::PLUGINS) {\n"
+        "            self.official_plugins = self.host.official_plugins();\n"
+        "        }\n",
+        "",
+    )
+    tree.replace(f"{onboarding}/preview.rs", "Overlay::Plugins => self.terminal_preview(),", "Overlay::Plugins => self.system_preview(),")
+    tree.replace(
+        f"{onboarding}/preview.rs",
+        "let terminal = current == Some(QuestionId::Plugins) && overlay.is_none();\n"
+        "        let home = (current == Some(QuestionId::Default) || terminal) && overlay.is_none();\n"
+        "        let desktop = self.desktop_state(home, terminal, now, window, cx);",
+        "let home = matches!(current, Some(QuestionId::Default | QuestionId::Plugins))\n"
+        "            && overlay.is_none();\n"
+        "        let desktop = self.desktop_state(home, false, now, window, cx);",
+    )
+    tree.drop(f"{onboarding}/preview.rs", "    fn terminal_preview(&self) -> AnyElement {", "\n    }\n")
+    tree.drop(f"{onboarding}/preview.rs", "        let plugins = self.official_plugins();\n", "        terminal_lines(\n")
+    tree.replace(
+        f"{onboarding}/preview.rs",
+        """            linked.first().map(|l| l.program.as_str()),
+            subject
+                .and_then(|p| p.version.as_deref())
+                .or_else(|| linked.first().and_then(|l| l.version.as_deref())),
+        )
+""",
+        "        terminal_lines(None, None)\n",
+    )
+    tree.replace(
+        f"{onboarding}/screens.rs",
+        "self.plugins_step.primary_title(&self.official_plugins())",
+        "self.plugins_step.primary_title()",
+    )
+    tree.replace(
+        f"{onboarding}/screens.rs",
+        """        let disabled = (id == QuestionId::Source && self.flow.source.is_none())
+            || (id == QuestionId::Plugins
+                && self.plugins_step.phase == plugins_step::Phase::Working);
+""",
+        "        let disabled = id == QuestionId::Source && self.flow.source.is_none();\n",
+    )
+    tree.replace(f"{onboarding}/screens.rs", "use super::plugins_step;\n", "")
+    windows = "crates/ardia-ui/src/tests/windows.rs"
+    tree.replace(windows, "use crate::onboarding::plugins_step::Phase;\n", "")
+    tree.drop(windows, "#[gpui::test]\nfn the_plugins_step_installs_the_picked_plugins_then_continues(", "\n}\n\n")
+    tree.drop(windows, "#[gpui::test]\nfn onboarding_at_outro_does_not_requery_official_plugins_on_every_redraw(", "\n}\n\n")
+    tree.replace(
+        "crates/ardia-ui/src/host.rs",
+        "    fn onboarding_record(&self) -> Option<OnboardingRecord> {\n",
+        "    fn open_syba_account(&self, _url: &str) {}\n\n"
+        "    fn onboarding_record(&self) -> Option<OnboardingRecord> {\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/coordinator/ui_host.rs",
+        "    fn onboarding_record(&self) -> Option<ardia_ui::OnboardingRecord> {\n",
+        "    fn open_syba_account(&self, url: &str) {\n"
+        "        self.open_syba_page(url);\n"
+        "    }\n\n"
+        "    fn onboarding_record(&self) -> Option<ardia_ui::OnboardingRecord> {\n",
+    )
+
+
+def overlay(tree):
+    source = ROOT / "overlay"
+    for path in sorted(source.rglob("*")):
+        if path.is_file():
+            target = tree.root / path.relative_to(source)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            text = path.read_text()
+            for key, value in BRAND.items():
+                text = text.replace(f"@{key.upper()}@", value)
+            target.write_text(text)
+
+
+def main():
+    if len(sys.argv) != 2:
+        die("usage: apply.py <ardia checkout>")
+    root = pathlib.Path(sys.argv[1]).resolve()
+    dirty = subprocess.run(
+        ["git", "-C", root, "status", "--porcelain", "--untracked-files=no"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    if dirty:
+        die(f"{root} has changes; start from a clean checkout")
+    pinned = UPSTREAM["ARDIA_COMMIT"]
+    head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    if head != pinned:
+        die(f"{root} is at {head[:12]}, not the pinned {pinned[:12]}")
+    tree = Tree(root)
+    tree.literals()
+    identity(tree)
+    servers(tree)
+    windows_installer(tree)
+    telemetry_off(tree)
+    setup_codes_off(tree)
+    safer_defaults(tree)
+    shield(tree)
+    watch(tree)
+    account(tree)
+    overlay(tree)
+    subprocess.run([sys.executable, str(HERE / "icons.py"), str(root)], check=True)
+    left = subprocess.run(
+        ["git", "-C", root, "grep", "-nE", r"https?://[a-z.]*ardia\.dev|dev\.ardia\.browser", "--", "crates/*.rs", "crates/*.plist"],
+        capture_output=True, text=True,
+    ).stdout.splitlines()
+    live = [line for line in left if "test" not in line and "assert" not in line]
+    print(f"apply.py: {NAME} applied to {head[:12]}; {len(live)} upstream addresses left to review")
+    (ROOT / "build").mkdir(exist_ok=True)
+    (ROOT / "build" / "left-to-review.txt").write_text("\n".join(live) + "\n")
+
+
+if __name__ == "__main__":
+    main()

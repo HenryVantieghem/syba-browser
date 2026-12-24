@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release download shield --pattern syba-shield.zip --dir work
-          mkdir work/shield && unzip -q work/syba-shield.zip -d work/shield
+          python -m zipfile -e work/syba-shield.zip work/shield
           python shield/bundle.py work/shield work/syba-shield
           to="$(cygpath -u "$RUNNER_TEMP")/copy/Resources/Extensions/syba-shield"
           rm -rf "$to" && cp -R work/syba-shield "$to"

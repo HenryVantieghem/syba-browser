@@ -3,6 +3,7 @@
 # Usage: release-mac.sh <ardia checkout> <syba-chrome-extension> <watcher .app> <out dir>
 # Needs SIGN_IDENTITY (Developer ID), NOTARY_KEY (.p8 file), NOTARY_KEY_ID, NOTARY_ISSUER and
 # UPDATE_KEY (the Ed25519 private key whose public half is update_key in brand/brand.json).
+# REUSE_APP=1 goes on with the signed app already in <out dir>.
 # DOWNLOAD_BASE: where the files will be served; the default is the feed's own folder.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,7 +19,8 @@ stem="$out/SYBA-Browser-$version"; app="$out/$name.app"
 [ "$("$openssl" pkey -in "$UPDATE_KEY" -pubout -outform DER | tail -c 32 | base64)" = "$(brand update_key)" ] \
   || die "UPDATE_KEY isn't the key the app trusts"
 
-"$here/scripts/package-mac.sh" "$1" "$2" "$out" "$3"
+if [ -n "${REUSE_APP:-}" ]; then codesign --verify --deep --strict "$app"  # go on after a full disk or a lost connection
+else "$here/scripts/package-mac.sh" "$1" "$2" "$out" "$3"; fi
 
 notarize() {
   local answer

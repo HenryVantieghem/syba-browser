@@ -71,6 +71,15 @@ def tile(look):
     )
 
 
+def stencil():
+    """The New Tab mark. Ardia fills its shape with the theme's color, so the word is cut out of the tile."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><mask id="word">'
+        f'<rect width="1024" height="1024" fill="#fff"/><path d="{wordmark_path(860)}" fill="#000"/></mask></defs>'
+        f'<path mask="url(#word)" d="{SQUIRCLE}"/></svg>'
+    )
+
+
 def png(svg, size):
     data = bytes(resvg_py.svg_to_bytes(svg_string=svg, width=1024, height=1024))
     return Image.open(io.BytesIO(data)).convert("RGBA").resize((size, size), Image.LANCZOS)
@@ -162,7 +171,7 @@ def main():
         if look != "default":
             save(on_desktop(glass(look)).resize((512, 512), Image.LANCZOS), f"app-icons/{look}.png")
     save(default.resize((512, 512), Image.LANCZOS), "app-icon.png")
-    save(default.resize((32, 32), Image.LANCZOS), "new-tab-mark.png")
+    save(png(stencil(), 32), "new-tab-mark.png")
     layered(OUT / "AppIcon.icon", {
         "light": LOOKS["default"], "dark": LOOKS["dark"], "tinted": ("#8E96A0", "#68717C", "#FFFFFF"),
     })

@@ -7,6 +7,10 @@ on:
       run:
         description: Number of the "Windows installer" run to check
         required: true
+      fresh_shield:
+        description: Put today's Shield from this branch into the copy first
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +42,18 @@ jobs:
           # Only a copy marked as a test build opens the debugging port.
           Copy-Item -Recurse $app "$env:RUNNER_TEMP\copy"
           Set-Content "$env:RUNNER_TEMP\copy\Ardia.test-build" ""
+      - name: Use today's Shield
+        if: inputs.fresh_shield
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download shield --pattern syba-shield.zip --dir work
+          mkdir work/shield && unzip -q work/syba-shield.zip -d work/shield
+          python shield/bundle.py work/shield work/syba-shield
+          to="$(cygpath -u "$RUNNER_TEMP")/copy/Resources/Extensions/syba-shield"
+          rm -rf "$to" && cp -R work/syba-shield "$to"
       - name: Try it
         shell: pwsh
         run: |

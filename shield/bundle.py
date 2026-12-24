@@ -20,6 +20,9 @@ SHIP = ("_locales", "background", "blocked", "content", "icons", "lib", "offscre
         "sidepanel", "welcome", "managed-schema.json")
 DATA_RULES = "rules/iok-rules.json"
 BLOCKLIST = "rules/static-blocklist.json"
+SAFE_LIST = "rules/safe-allowlist.json"
+LISTS = "rules/built-in.json"
+FIRST_RULE = 2_000_000  # above every id Shield gives its own dynamic rules
 WHY = json.dumps(["This address is on SYBA's list of known phishing sites."])
 
 
@@ -32,52 +35,87 @@ def extension_id(key):
     return "".join(chr(ord("a") + int(c, 16)) for c in digest)
 
 
-GPC_RULES = "rules/global-privacy-control.json"
 GPC_SCRIPT = "content/global-privacy-control.js"
 
 
 def ask_not_to_sell(manifest, target):
     """Global Privacy Control, as Brave and DuckDuckGo send it: a header and the matching page property."""
-    every = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest",
-             "ping", "media", "websocket", "other"]
-    header = {"header": "Sec-GPC", "operation": "set", "value": "1"}
-    (target / GPC_RULES).write_text(json.dumps([{
-        "id": 1, "priority": 1, "action": {"type": "modifyHeaders", "requestHeaders": [header]},
-        "condition": {"resourceTypes": every},
-    }]) + "\n")
     (target / GPC_SCRIPT).write_text(
         "Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', "
         "{ get: () => true, configurable: true, enumerable: true });\n"
-    )
-    manifest["declarative_net_request"]["rule_resources"].append(
-        {"id": "syba_global_privacy_control", "enabled": True, "path": GPC_RULES}
     )
     manifest["content_scripts"].append({
         "matches": ["http://*/*", "https://*/*"], "js": [GPC_SCRIPT], "world": "MAIN",
         "run_at": "document_start", "all_frames": True, "match_about_blank": True,
     })
+    every = ["main_frame", "sub_frame", "stylesheet", "script", "image", "font", "object", "xmlhttprequest",
+             "ping", "media", "websocket", "other"]
+    header = {"header": "Sec-GPC", "operation": "set", "value": "1"}
+    return {"priority": 1, "action": {"type": "modifyHeaders", "requestHeaders": [header]},
+            "condition": {"resourceTypes": every}}
 
 
-def explain_blocks(rules):
-    """A listed site opens Shield's own warning page instead of the engine's bare error page."""
-    hosts, shown = [], []
+def hosts_of(rules, action):
+    """The addresses of a list whose rules all say the same thing, and the few rules with an exception in them."""
+    hosts, rest = [], []
     for rule in rules:
-        found = re.fullmatch(r"\|\|([^/^*|]+)\^", rule["condition"].get("urlFilter", ""))
-        if rule["action"] != {"type": "block"} or not found:
-            die(f"blocklist rule {rule['id']} has a shape this doesn't know")
-        host = found[1]
-        hosts.append(host)
-        query = urllib.parse.urlencode({"c": "confirmed", "h": host, "u": f"https://{host}/", "r": WHY})
-        shown.append({
-            "id": rule["id"], "priority": rule["priority"],
-            "action": {"type": "redirect", "redirect": {"extensionPath": f"/blocked/blocked.html?{query}"}},
-            "condition": {"urlFilter": rule["condition"]["urlFilter"], "resourceTypes": ["main_frame"]},
-        })
-    frames = {
-        "id": max(rule["id"] for rule in rules) + 1, "priority": 1, "action": {"type": "block"},
-        "condition": {"requestDomains": sorted(set(hosts)), "resourceTypes": ["sub_frame"]},
-    }
-    return [*shown, frames]
+        condition = dict(rule["condition"])
+        found = re.fullmatch(r"\|\|([^/^*|]+)\^", condition.pop("urlFilter", ""))
+        if rule["action"] != {"type": action} or not found or condition.pop("resourceTypes") != ["main_frame", "sub_frame"]:
+            die(f"list rule {rule['id']} has a shape this doesn't know")
+        if condition:
+            rest.append(condition | {"requestDomains": [found[1]]})
+        else:
+            hosts.append(found[1])
+    return sorted(set(hosts)), rest
+
+
+def built_in_lists(source, target, manifest, privacy):
+    """Shield's lists as a few dynamic rules; built-in-lists.js says why. A listed site opens Shield's own warning page
+    instead of the engine's bare error page."""
+    manifest["declarative_net_request"]["rule_resources"] = []
+    safe, exceptions = hosts_of(json.loads((source / SAFE_LIST).read_text()), "allowAllRequests")
+    scams, odd = hosts_of(json.loads((source / BLOCKLIST).read_text()), "block")
+    if odd:
+        die("the blocklist has a rule with an exception")
+    frames = ["main_frame", "sub_frame"]
+    why = urllib.parse.quote(WHY, safe="")
+    page = f"chrome-extension://{BRAND['shield_id']}/blocked/blocked.html"
+    always = [privacy, *(
+        {"priority": 2, "action": {"type": "allowAllRequests"}, "condition": condition | {"resourceTypes": frames}}
+        for condition in [{"requestDomains": safe}, *exceptions]
+    )]
+    stop = [
+        {"priority": 1, "action": {"type": "redirect", "redirect": {
+            "regexSubstitution": f"{page}?c=confirmed&h=\\2&u=\\1%3A%2F%2F\\2%2F&r={why}"}},
+         "condition": {"regexFilter": r"^(https?)://(?:[^/?#@]*@)?([^/?#:@]+).*", "requestDomains": scams,
+                       "resourceTypes": ["main_frame"]}},
+        {"priority": 1, "action": {"type": "block"},
+         "condition": {"requestDomains": scams, "resourceTypes": ["sub_frame"]}},
+    ]
+    for number, rule in enumerate([*always, *stop]):
+        rule["id"] = FIRST_RULE + number
+    lists = {"always": always, "stop": stop}
+    stamp = hashlib.sha256(json.dumps(lists, sort_keys=True).encode()).hexdigest()[:16]
+    (target / LISTS).write_text(json.dumps({"stamp": stamp, **lists}, separators=(",", ":")) + "\n")
+    (target / SAFE_LIST).unlink()  # the blocklist file stays: Shield's verdicts read it
+    shutil.copy(ROOT / "built-in-lists.js", target / "background" / "built-in-lists.js")
+
+    path = target / "background" / "background.js"
+    code = path.read_text()
+    switch = re.compile(r"async function setBlocklistEnabled\(wanted\) \{\n.*?\n\}\n", re.S)
+    ours = """async function setBlocklistEnabled(wanted) {
+  const enabled = wanted && !isPausedNow(await readGate());
+  await settleBuiltInLists(enabled);
+  await setSettings({ dnrEnabled: enabled }).catch(() => {});
+}
+settleBuiltInLists().catch((error) => console.error('[syba] the built-in lists are not in place', error));
+"""
+    code, changed = switch.subn(lambda _: ours, code)
+    if changed != 1 or "import " not in code:
+        die("Shield's list switch moved; check built_in_lists")
+    path.write_text("import { settleBuiltInLists } from './built-in-lists.js';\n" + code)
+    return len(scams)
 
 
 def start_on(target):
@@ -158,15 +196,14 @@ def main():
         else:
             shutil.copy(path, target / name)
     manifest.pop("storage")
-    ask_not_to_sell(manifest, target)
+    privacy = ask_not_to_sell(manifest, target)
     start_on(target)
     never_pause(target)
     open_once(target)
-    rules = explain_blocks(json.loads((source / BLOCKLIST).read_text()))
-    (target / BLOCKLIST).write_text(json.dumps(rules, separators=(",", ":")) + "\n")
+    scams = built_in_lists(source, target, manifest, privacy)
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     files = sum(1 for path in target.rglob("*") if path.is_file())
-    print(f"bundle.py: Shield {manifest['version']} ({BRAND['shield_id']}), {files} files")
+    print(f"bundle.py: Shield {manifest['version']} ({BRAND['shield_id']}), {files} files, stops {scams} addresses")
 
 
 if __name__ == "__main__":

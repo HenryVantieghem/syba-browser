@@ -2,7 +2,6 @@
 # dependencies = ["pillow", "resvg_py"]
 # ///
 """Render every SYBA Browser icon into brand/icons/. Run: uv run brand/make_icons.py"""
-import base64
 import io
 import json
 import pathlib
@@ -118,14 +117,6 @@ def layered(folder, inks):
     (OUT / folder / "icon.json").write_text(json.dumps(icon, indent=2) + "\n")
 
 
-# The word is unreadable at the 16 points of a toolbar button, so the button is a shield in SYBA blue.
-SHIELD = (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
-    '<path d="M32 4 56 12.5V30c0 14.6-9.6 25-24 30C17.600 55 8 44.600 8 30V12.500Z" fill="#007BFF"/>'
-    '<path d="m21 32 8 8 15-16" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-)
-
-
 def main():
     mac = tile("default", inset=100)
     for size in (16, 32, 128, 256, 512):
@@ -142,9 +133,6 @@ def main():
     png(tile("default"), 256).save(
         OUT / "SYBA.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
     )
-    buffer = io.BytesIO()
-    png(SHIELD, 64).save(buffer, "PNG", optimize=True)
-    (OUT / "syba_shield_icon.b64").write_text(base64.b64encode(buffer.getvalue()).decode())
     (OUT / "syba-mark.svg").write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="102 102 820 820" width="820" height="820">'
         f'<path d="{wordmark_path(800)}" fill="#007BFF"/></svg>\n'

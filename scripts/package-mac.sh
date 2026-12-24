@@ -1,11 +1,11 @@
 #!/bin/bash
 # Turn the compiled binary into SYBA Browser.app.
-# Usage: package-mac.sh <ardia checkout> <syba-chrome-extension> <out dir> [<watcher .app>]
+# Usage: package-mac.sh <ardia checkout> <out dir> [<watcher .app>]
 # SIGN_IDENTITY signs for release (hardened runtime, timestamp). Without it the app is signed ad hoc,
 # for this Mac only, as io.syba.browser.dev, which is the only id that accepts test settings.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-tree="$(cd "$1" && pwd)"; shield_src="$(cd "$2" && pwd)"; mkdir -p "$3"; out="$(cd "$3" && pwd)"; watcher="${4:-}"
+tree="$(cd "$1" && pwd)"; mkdir -p "$2"; out="$(cd "$2" && pwd)"; watcher="${3:-}"
 identity="${SIGN_IDENTITY:-}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/code/ardia-target}"
 setting() { awk -F= -v k="$1" '$1==k{print substr($0,length(k)+2)}' "$here/upstream.env"; }
@@ -31,8 +31,7 @@ fi
 
 fw="$c/Frameworks/Chromium Framework.framework"
 python3 "$here/brand/patch_engine.py" "$fw"
-python3 "$here/shield/blocklists.py" "$res/Extensions/ublock"
-python3 "$here/shield/bundle.py" "$shield_src" "$res/Extensions/syba-shield"
+python3 "$here/brand/blocklists.py" "$res/Extensions/ublock"
 if [ -n "$watcher" ]; then mkdir -p "$c/Helpers"; ditto "$watcher" "$c/Helpers/SYBA.app"; fi
 mkdir -p "$res/Licenses"; cp "$tree"/LICENSE* "$tree/NOTICE" "$here/NOTICE" "$res/Licenses/" 2>/dev/null || die "the licence files are missing"
 sparkle="$("$tree/scripts/release/sparkle.sh")"; ditto "$sparkle/Sparkle.framework" "$c/Frameworks/Sparkle.framework"

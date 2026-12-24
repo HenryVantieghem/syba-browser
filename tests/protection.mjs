@@ -1,10 +1,11 @@
 // Does a running SYBA Browser protect? Usage: node tests/protection.mjs <debugging port> <folder for pictures>
-// Checks Shield on a listed phishing address, SYBA's own sign-in page, Global Privacy Control and a normal page.
+// Takes addresses from the phishing list uBlock Origin downloads and checks that they are stopped by a page with this
+// browser's name, and that a normal page and SYBA's sign-in page open.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [port, out] = [Number(process.argv[2] || 9377), process.argv[3] || "protection"];
-const SHIELD = "afdooipifnhilpppfepjfbfkmgfipmph";
+const LIST = "https://malware-filter.gitlab.io/phishing-filter/phishing-filter.txt";
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 mkdirSync(out, { recursive: true });
 
@@ -44,27 +45,24 @@ async function open(url, name, look, ready, seconds = 45) {
   return seen;
 }
 
-const PAGE = "({ url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 400), gpc: navigator.globalPrivacyControl === true })";
+const PAGE = "({ url: location.href, title: document.title, text: (document.body?.innerText || '').slice(0, 400) })";
 const checks = [];
 const check = (name, ok, seen) => { checks.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : `: ${JSON.stringify(seen)}`}`); };
 
-const settings = await open(`chrome-extension://${SHIELD}/options/options.html`, "shield",
-  `(async () => ({ version: chrome.runtime.getManifest().version, lists: await chrome.declarativeNetRequest.getEnabledRulesets(),
-    learned: (await chrome.declarativeNetRequest.getDynamicRules()).length }))()`, (seen) => seen?.version);
-check(`Shield ${settings?.version} is built in (lists: ${settings?.lists?.join(", ")}; ${settings?.learned} learned rules)`, Boolean(settings?.version), settings);
-
-const stopped = (seen) => Boolean(seen?.url?.startsWith(`chrome-extension://${SHIELD}/blocked/`) && seen.text);
+const listed = (await (await fetch(LIST)).text()).split("\n").filter((line) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(line));
+const picked = [0.2, 0.5, 0.8].map((part) => listed[Math.floor(listed.length * part)]);
+const stopped = (seen) => /^chrome-extension:\/\/[a-z]{32}\/document-blocked\.html/.test(seen?.url || "") && seen.text.includes("SYBA Browser");
 const started = Date.now();
-let scam;
-for (let tries = 0; tries < 6 && !stopped(scam); tries += 1) {
-  scam = await open(`https://secure-paypal-login.cf/?try=${tries}`, "phishing", PAGE, stopped, 8);
-  if (!stopped(scam)) console.log(`      try ${tries + 1}, ${Math.round((Date.now() - started) / 1000)} s after the first: ${scam?.url}`);
+for (const [index, host] of picked.entries()) {
+  let scam;
+  for (let tries = 0; tries < 12 && !stopped(scam); tries += 1) {
+    scam = await open(`https://${host}/`, `phishing-${index + 1}`, PAGE, stopped, 8);
+  }
+  check(`phishing address ${index + 1} of 3 is stopped (${listed.length} on the list, ${Math.round((Date.now() - started) / 1000)} s after the start)`, stopped(scam), scam);
 }
-check("a phishing address is stopped by SYBA", stopped(scam), scam);
 
 const normal = await open("https://example.com/", "normal", PAGE, (seen) => seen?.title === "Example Domain");
 check("a normal page opens", normal?.title === "Example Domain", normal);
-check("Global Privacy Control is on", normal?.gpc === true, normal);
 
 const signIn = await open("https://sybainsurance.com/signin", "sign-in", PAGE, (seen) => seen?.url?.startsWith("https://sybainsurance.com/signin") && seen.text.length > 40);
 await sleep(4000);

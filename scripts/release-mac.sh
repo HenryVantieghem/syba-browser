@@ -1,13 +1,13 @@
 #!/bin/bash
 # Make the published Mac download: notarized app, disk image, update archive and signed update feed.
-# Usage: release-mac.sh <ardia checkout> <syba-chrome-extension> <watcher .app> <out dir>
+# Usage: release-mac.sh <ardia checkout> <watcher .app> <out dir>
 # Needs SIGN_IDENTITY (Developer ID), NOTARY_KEY (.p8 file), NOTARY_KEY_ID, NOTARY_ISSUER and
 # UPDATE_KEY (the Ed25519 private key whose public half is update_key in brand/brand.json).
 # DOWNLOAD_BASE: where the files will be served; the default is the feed's own folder.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 : "${SIGN_IDENTITY:?}" "${NOTARY_KEY:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER:?}" "${UPDATE_KEY:?}"
-mkdir -p "$4"; out="$(cd "$4" && pwd)"
+mkdir -p "$3"; out="$(cd "$3" && pwd)"
 openssl="${OPENSSL:-/opt/homebrew/bin/openssl}"
 setting() { awk -F= -v k="$1" '$1==k{print substr($0,length(k)+2)}' "$here/upstream.env"; }
 brand() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$here/brand/brand.json" "$1"; }
@@ -18,7 +18,7 @@ stem="$out/SYBA-Browser-$version"; app="$out/$name.app"
 [ "$("$openssl" pkey -in "$UPDATE_KEY" -pubout -outform DER | tail -c 32 | base64)" = "$(brand update_key)" ] \
   || die "UPDATE_KEY isn't the key the app trusts"
 
-"$here/scripts/package-mac.sh" "$1" "$2" "$out" "$3"
+"$here/scripts/package-mac.sh" "$1" "$out" "$2"
 
 notarize() {
   local answer
@@ -29,7 +29,7 @@ notarize() {
 ditto -c -k --keepParent "$app" "$stem.zip"
 notarize "$stem.zip"
 xcrun stapler staple "$app"
-rm "$stem.zip"; ditto -c -k --keepParent "$app" "$stem.zip"
+rm "$stem.zip"
 
 staging="$out/.dmg"; raw="$out/.raw.dmg"; mount="$out/.mount"
 rm -rf "$staging" "$raw" "$mount"; mkdir "$staging" "$mount"
@@ -44,6 +44,7 @@ SetFile -a C "$mount"  # shows the volume's own icon
 hdiutil detach -quiet "$mount" || { sleep 5; hdiutil detach -quiet "$mount"; }
 hdiutil convert -quiet "$raw" -format ULFO -ov -o "$stem.dmg"
 rm -rf "$raw" "$mount"
+ditto -c -k --keepParent "$app" "$stem.zip"  # after the image, so both never need room at once
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$stem.dmg"
 notarize "$stem.dmg"
 xcrun stapler staple "$stem.dmg"

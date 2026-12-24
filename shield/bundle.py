@@ -147,8 +147,8 @@ def never_pause(target):
 
 
 def open_once(target):
-    """"Open it once anyway" has to beat the redirect above, or the page would loop back to the warning.
-    The rule holds for that one tab, until the browser closes."""
+    """Opening a stopped page anyway has to beat the redirect above, or the page would loop back to the warning.
+    The rule holds for that site in that one tab, until the tab or the browser closes, and the button says so."""
     path = target / "background" / "background.js"
     code = path.read_text()
     armed = "            _proceedOnce.set(msg.url, Date.now());\n"
@@ -165,6 +165,11 @@ def open_once(target):
               }).catch(() => {});
             }
 """))
+    page = target / "blocked" / "blocked.html"
+    words, store_label = page.read_text(), "Open this page anyway, for up to 5 minutes"
+    if words.count(store_label) != 1:
+        die("Shield's open-anyway button moved; check open_once")
+    page.write_text(words.replace(store_label, "Open this site anyway, in this tab until I close it"))
 
 
 def main():

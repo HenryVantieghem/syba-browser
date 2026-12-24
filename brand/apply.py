@@ -389,6 +389,16 @@ def agents(tree):
     )
 
 
+def blocker_name(tree):
+    """The page that stops a phishing site shows a name in the address field, not the 32 letters of an extension's id."""
+    host = "pub fn display_host(host: &str) -> String {\n"
+    tree.replace(
+        "crates/ardia-omnibox/src/host_idn.rs",
+        host,
+        host + '    if host == "blockjmkbacgjkknlgpkjjiijinjdanf" {\n        return "uBlock Origin".to_owned();\n    }\n',
+    )
+
+
 def watch(tree):
     state = "crates/ardia-state/src/settings.rs"
     line = '    webkit_fraud_warnings: "webKitFraudWarnings" => bool = true, any, false;\n'
@@ -540,6 +550,7 @@ def main():
     safer_defaults(tree)
     light_defaults(tree)
     agents(tree)
+    blocker_name(tree)
     watch(tree)
     account(tree)
     overlay(tree)

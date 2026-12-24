@@ -25,6 +25,7 @@ has changed it.
 | Folder | What it does |
 |---|---|
 | `brand/` | Name, icons, links, safer defaults, extra blocklists |
+| `DESIGN.md` | The design system: Ardia's, and the few things that are SYBA's |
 | `overlay/` | New source files: the protection, the watcher, the sign-in step |
 | `shield/` | Builds the protection into the app |
 | `agent/` | Packs Ardia's agent command for this browser |

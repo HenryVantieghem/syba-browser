@@ -16,7 +16,7 @@ until [ -n "$built" ]; do
   sleep 60
 done
 say "compiled on $built"
-keep="$out/.compiled"; rm -rf "$keep"; mkdir -p "$keep"
+keep="$out/.compiled"; rm -rf "$keep/release"; mkdir -p "$keep"  # the blocklists downloaded beside it stay for a second try
 gh run download "$run" --name "mac-binary-$built" --dir "$keep"
 tar -C "$keep" -xzf "$keep/mac-binary.tar.gz"; rm "$keep/mac-binary.tar.gz"
 (cd "$keep/release" && shasum -a 256 -c ../SHA256SUMS)

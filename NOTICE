@@ -2,7 +2,7 @@ SYBA Browser
 Copyright 2026 SYBA
 
 SYBA Browser is built on Ardia (https://github.com/ardia-browser/ardia), and changes its name, icons,
-default settings and sign-in. Ardia's own source is under the Apache License 2.0.
+default settings and sign-in, and adds SYBA's protection. Ardia's own source is under the Apache License 2.0.
 The combined application is distributed under the GNU General Public License, version 3, as Ardia's is.
 Ardia's LICENSE and NOTICE files are included next to this one and list the projects it is built from,
 including Chromium and uBlock Origin.

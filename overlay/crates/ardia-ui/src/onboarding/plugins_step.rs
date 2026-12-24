@@ -192,7 +192,7 @@ impl OnboardingWindowView {
                     .gap(px(space::M))
                     .children(cards)
                     .child(note(
-                        "One account for your plan and sybainsurance.com. You sign in on sybainsurance.com, in a tab.",
+                        "One account for SYBA's protection, your plan and sybainsurance.com. You sign in on sybainsurance.com, in a tab.",
                         &ink,
                     ))
                     .children(watch_card)

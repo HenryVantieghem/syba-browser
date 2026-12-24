@@ -389,13 +389,32 @@ def agents(tree):
     )
 
 
-def blocker_name(tree):
-    """The page that stops a phishing site shows a name in the address field, not the 32 letters of an extension's id."""
+def shield(tree):
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod sync_status;\n", "pub mod syba_shield;\npub mod sync_status;\n")
+    tree.replace(
+        "crates/ardia-app/src/reconcile.rs",
+        "                self.content_blocker_profile_loaded(profile, id);\n",
+        "                self.content_blocker_profile_loaded(profile, id);\n"
+        "                self.syba_shield_profile_loaded(profile, id);\n",
+        count=2,
+    )
+    tree.replace(
+        "crates/ardia-app/src/extensions.rs",
+        "    icons::rows(reply)\n        .iter()\n",
+        "    crate::syba_shield::with_row(icons::rows(reply))\n        .iter()\n",
+    )
+
+
+def page_names(tree):
+    """The browser's own warning and settings pages show a name in the address field, not 32 letters."""
     host = "pub fn display_host(host: &str) -> String {\n"
     tree.replace(
         "crates/ardia-omnibox/src/host_idn.rs",
         host,
-        host + '    if host == "blockjmkbacgjkknlgpkjjiijinjdanf" {\n        return "uBlock Origin".to_owned();\n    }\n',
+        host + "".join(
+            f'    if host == "{page}" {{\n        return "{name}".to_owned();\n    }}\n'
+            for page, name in ((BRAND["shield_id"], NAME), ("blockjmkbacgjkknlgpkjjiijinjdanf", "uBlock Origin"))
+        ),
     )
 
 
@@ -430,7 +449,7 @@ def watch(tree):
         '        .when(When::MacOnly, ""),\n'
         '    row("general.blockAds", General,',
     )
-    tree.replace("crates/ardia-app/src/lib.rs", "pub mod sync_status;\n", "pub mod syba_watch;\npub mod sync_status;\n")
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod syba_shield;\n", "pub mod syba_shield;\npub mod syba_watch;\n")
     tree.replace(
         "crates/ardia-app/src/reconcile.rs",
         "        if crate::webkit::page::set_fraud_warnings(",
@@ -506,9 +525,7 @@ def account(tree):
         "crates/ardia-app/src/coordinator/ui_host.rs",
         "    fn onboarding_record(&self) -> Option<ardia_ui::OnboardingRecord> {\n",
         "    fn open_syba_account(&self, url: &str) {\n"
-        "        if let Err(problem) = self.open_in_tab_of(None, url) {\n"
-        "            log::warn!(\"[account] couldn't open the sign-in page: {problem}\");\n"
-        "        }\n"
+        "        self.open_syba_page(url);\n"
         "    }\n\n"
         "    fn onboarding_record(&self) -> Option<ardia_ui::OnboardingRecord> {\n",
     )
@@ -550,7 +567,8 @@ def main():
     safer_defaults(tree)
     light_defaults(tree)
     agents(tree)
-    blocker_name(tree)
+    shield(tree)
+    page_names(tree)
     watch(tree)
     account(tree)
     overlay(tree)

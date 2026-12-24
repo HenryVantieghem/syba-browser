@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   sources:
-    name: Brand Ardia
+    name: Brand Ardia, bundle the protection
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -23,6 +23,14 @@ jobs:
           test "$(git -C work/ardia rev-parse HEAD)" = "$ARDIA_COMMIT"
       - name: Put SYBA's name on it
         run: python3 brand/apply.py work/ardia
+      - name: Bundle the protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download shield --pattern syba-shield.zip --dir work
+          mkdir work/shield && unzip -q work/syba-shield.zip -d work/shield
+          python3 shield/bundle.py work/shield work/syba-shield
       - name: Get uBlock Origin and turn on the extra lists
         run: |
           set -euo pipefail
@@ -41,7 +49,7 @@ jobs:
           mv "$(dirname "$(find work/unpacked -name chrome.exe -print -quit)")" work/engine
           python3 brand/patch_engine.py work/engine
       - name: Pack
-        run: tar -C work --exclude=ardia/.git --zstd -cf sources.tar.zst ardia ubo engine
+        run: tar -C work --exclude=ardia/.git --zstd -cf sources.tar.zst ardia syba-shield ubo engine
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: sources
@@ -87,6 +95,7 @@ jobs:
         run: |
           $t = $env:RUNNER_TEMP
           & "$t/ardia/scripts/windows/assemble-gpui.ps1" -Engine "$t/engine" -AppDll "$t/ardia/target/$env:TARGET/release/ardia_app_host.dll" -UboDir "$t/ubo/ubo/ext" -UpdateVerify "$t/verify/ardia-update-verify.exe" -Out "$t/SYBA" -Shippable -Version $env:VERSION -Build $env:BUILD
+          Copy-Item -Recurse "$t/syba-shield" "$t/SYBA/Resources/Extensions/syba-shield"
           & "$t/ardia/scripts/windows/dependency-check.ps1" -App "$t/SYBA"
       - name: Open it and load pages
         shell: pwsh

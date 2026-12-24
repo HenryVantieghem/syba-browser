@@ -31,6 +31,7 @@ put("app-icon.png", ui / "onboarding/app-icon.png")
 put("new-tab-mark.png", ui / "new-tab-mark.png")
 put("syba-mark.svg", ui / "ardia-mark.svg")
 put("SYBA.ico", root / "scripts/windows/engine/inputs/Ardia.ico")
+shutil.copyfile(ICONS / "syba_shield_icon.b64", app / "src/syba_shield_icon.b64")
 
 mark = root / "crates/ardia-theme/src/winter_icon.rs"
 text = mark.read_text()

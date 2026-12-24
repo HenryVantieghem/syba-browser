@@ -52,6 +52,6 @@ plistlib.dump(info, open(target, "wb"))
 PY
 
 "$here/scripts/sign-mac.sh" "$app" "$tree"
-left="$(grep -rlI "ardia\.dev/appcast\|com\.ardia\.browser" "$c/Info.plist" "$fwv"/Helpers/*/Contents/Info.plist || true)"
+left="$(grep -rlI "ardia\.dev/appcast\|com\.ardia\.browser" "$c/Info.plist" "$fw"/Versions/Current/Helpers/*/Contents/Info.plist || true)"
 [ -z "$left" ] || die "still Ardia's: $left"
 echo "package-mac.sh: $app ($(du -sh "$app" | cut -f1)), $(plutil -extract CFBundleIdentifier raw "$c/Info.plist") $version ($build)"

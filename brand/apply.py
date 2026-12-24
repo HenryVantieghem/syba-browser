@@ -242,6 +242,15 @@ def windows_installer(tree):
         path.write_text("".join(parts))
     tree.replace(installer, "\nAppName=SYBA\n", f"\nAppName={APP}\n")
     tree.replace(installer, "UninstallDisplayName=SYBA\n", f"UninstallDisplayName={APP}\n")
+    # The control protocol still answers "Ardia": Ardia's own agent command reads that name.
+    for script in ("smoke-gpui.ps1", "peek-clicks-gpui.ps1"):
+        tree.replace(f"{folder}/{script}", '$hello.app -ne "SYBA"', '$hello.app -ne "Ardia"')
+    tree.replace(f"{folder}/smoke-gpui.ps1", "expected SYBA\"", "expected Ardia\"")
+    check = f"{folder}/installer-check.ps1"
+    tree.replace(check, "{47A92F18-32B0-4548-A1EF-72C217FE1836}", "{" + BRAND["windows_guid"] + "}")
+    tree.replace(check, '"SYBA.lnk"', f'"{APP}.lnk"')
+    tree.replace(check, '$installed.DisplayName -ne "SYBA"', f'$installed.DisplayName -ne "{APP}"')
+    tree.replace("scripts/verify-packaged-features.mjs", '["Ardia.exe"]', '["SYBA.exe"]')
     tree.replace("crates/ardia-app/src/system_setup/mod.rs", '"ArdiaHTM"', '"SYBAHTM"', count=4)
     tree.replace("crates/ardia-app/src/system_setup/mod.rs", '"ardiahtm"', '"sybahtm"')
     key = base64.b64encode(bytes.fromhex("302a300506032b6570032100") + base64.b64decode(BRAND["update_key"])).decode()

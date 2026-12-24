@@ -310,6 +310,12 @@ def shield(tree):
         "    icons::rows(reply)\n        .iter()\n",
         "    crate::syba_shield::with_row(icons::rows(reply))\n        .iter()\n",
     )
+    host = "pub fn display_host(host: &str) -> String {\n"
+    tree.replace(
+        "crates/ardia-omnibox/src/host_idn.rs",
+        host,
+        host + f'    if host == "{BRAND["shield_id"]}" {{\n        return "SYBA Shield".to_owned();\n    }}\n',
+    )
 
 
 def watch(tree):

@@ -47,6 +47,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PYTHONUTF8: "1"
         run: |
           set -euo pipefail
           gh release download shield --pattern syba-shield.zip --dir work

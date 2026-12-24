@@ -1,15 +1,20 @@
 # /// script
 # dependencies = ["pillow", "resvg_py"]
 # ///
-"""Render every SYBA Browser icon into brand/icons/. Run: uv run brand/make_icons.py"""
+"""Render every SYBA Browser icon into brand/icons/. Run on a Mac with Xcode: uv run brand/make_icons.py
+
+The plate, light, size and shadow are those of Ardia's icon; the mark is SYBA's word. Apple's ictool draws the glass.
+"""
 import base64
 import io
 import json
 import pathlib
 import re
+import subprocess
+import tempfile
 
 import resvg_py
-from PIL import Image
+from PIL import Image, ImageFilter
 
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE / "icons"
@@ -22,8 +27,12 @@ SQUIRCLE = (
     "C 328.9 1024 254.5 1024 202.7 1013.4 C 107.6 995.7 28.3 916.4 10.6 821.3 C 0 769.5 0 695.1 0 628.6 "
     "L 0 395.4 C 0 328.9 0 254.5 10.6 202.7 C 28.3 107.6 107.6 28.3 202.7 10.6 C 254.5 0 328.9 0 395.4 0 Z"
 )
+ICTOOL = "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
+WORD = 800
+BODY = 824  # of 1024: the plate of a Mac icon, the rest is room for its shadow
 LOOKS = {
-    "default": ("#0B1220", "#05080F", "#007BFF"),
+    "default": ("#C5D9EA", "#9BB9D2", "#0063E6"),
+    "dark": ("#142233", "#07101A", "#2E93FF"),
     "daylight": ("#FFFFFF", "#ECEEF2", "#007BFF"),
     "midnight": ("#1B2B47", "#080D18", "#8FC2FF"),
     "mono": ("#D5D8DE", "#A9AFB9", "#23272E"),
@@ -52,15 +61,13 @@ def wordmark_path(width, center_y=512.0):
     return "".join(out)
 
 
-def tile(look, squircle=True, inset=0.0):
+def tile(look):
     top, bottom, ink = LOOKS[look]
-    body = f'<path d="{SQUIRCLE}" fill="url(#p)"/>' if squircle else '<rect width="1024" height="1024" fill="url(#p)"/>'
-    side = 1024 + 2 * inset
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{-inset} {-inset} {side} {side}">'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
         f'<defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="{top}"/>'
         f'<stop offset="1" stop-color="{bottom}"/></linearGradient></defs>'
-        f'{body}<path d="{wordmark_path(780)}" fill="{ink}"/></svg>'
+        f'<path d="{SQUIRCLE}" fill="url(#p)"/><path d="{wordmark_path(WORD)}" fill="{ink}"/></svg>'
     )
 
 
@@ -75,47 +82,63 @@ def save(image, rel):
     image.save(path, optimize=True)
 
 
-def layered(folder, inks):
-    assets = OUT / folder / "Assets"
+def layered(folder, looks):
+    """An Icon Composer document: the word as one sheet of glass on the plate, lit like Ardia's front ridge."""
+    assets = folder / "Assets"
     assets.mkdir(parents=True, exist_ok=True)
-    for name, ink in inks.items():
-        (assets / f"syba-{name}.svg").write_text(
+
+    def srgb(value):
+        return "srgb:" + ",".join(f"{int(value[i:i + 2], 16) / 255:.5f}" for i in (1, 3, 5)) + ",1.00000"
+
+    fills, images = [], []
+    for appearance, (top, bottom, ink) in looks.items():
+        only = {} if appearance == "light" else {"appearance": appearance}
+        (assets / f"syba-{appearance}.svg").write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">'
-            f'<path d="{wordmark_path(760)}" fill="{ink}"/></svg>\n'
+            f'<path d="{wordmark_path(WORD)}" fill="{ink}"/></svg>\n'
         )
-
-    def fill(top, bottom):
-        def srgb(value):
-            return "srgb:" + ",".join(f"{int(value[i:i + 2], 16) / 255:.5f}" for i in (1, 3, 5)) + ",1.00000"
-
-        return {
+        images.append({**only, "value": f"syba-{appearance}.svg"})
+        fills.append({**only, "value": {
             "linear-gradient": [srgb(top), srgb(bottom)],
             "orientation": {"start": {"x": 0.5, "y": 0}, "stop": {"x": 0.5, "y": 1}},
-        }
-
+        }})
     icon = {
         "groups": [{
             "name": "syba",
-            "layers": [{
-                "name": "syba",
-                "glass": False,
-                "image-name-specializations": [
-                    {"value": "syba-light.svg"},
-                    {"appearance": "dark", "value": "syba-dark.svg"},
-                    {"appearance": "tinted", "value": "syba-tinted.svg"},
-                ],
-            }],
-            "shadow": {"kind": "neutral", "opacity": 0.3},
+            "lighting": "individual",
+            "blur-material": 0.42,
+            "layers": [{"name": "syba", "glass": True, "image-name-specializations": images}],
+            "shadow": {"kind": "layer-color", "opacity": 0.46},
+            "specular": True,
             "translucency": {"enabled": False, "value": 0.5},
         }],
         "supported-platforms": {"squares": ["macOS"]},
-        "fill-specializations": [
-            {"value": fill("#0B1220", "#05080F")},
-            {"appearance": "dark", "value": fill("#0B1220", "#05080F")},
-            {"appearance": "tinted", "value": fill("#3A3F47", "#1C1F24")},
-        ],
+        "fill-specializations": fills,
     }
-    (OUT / folder / "icon.json").write_text(json.dumps(icon, indent=2) + "\n")
+    (folder / "icon.json").write_text(json.dumps(icon, indent=2) + "\n")
+
+
+def glass(look):
+    """The full-size plate as macOS draws it."""
+    with tempfile.TemporaryDirectory() as work:
+        document, picture = pathlib.Path(work) / "syba.icon", pathlib.Path(work) / "syba.png"
+        layered(document, {"light": LOOKS[look]})
+        subprocess.run([ICTOOL, document, "--export-image", "--output-file", picture, "--platform", "macOS", "--rendition",
+                        "Default", "--width", "1024", "--height", "1024", "--scale", "1", "--design-generation", "27"],
+                       check=True, stdout=subprocess.DEVNULL)
+        return Image.open(picture).convert("RGBA")
+
+
+def on_desktop(plate):
+    """The plate at a Mac icon's size, on its soft shadow."""
+    edge = (1024 - BODY) // 2
+    body = plate.resize((BODY, BODY), Image.LANCZOS)
+    shade = Image.new("L", (1024, 1024))
+    shade.paste(body.getchannel("A").point(lambda a: a * 3 // 10), (edge, edge + 8))
+    out = Image.new("RGBA", (1024, 1024))
+    out.putalpha(shade.filter(ImageFilter.GaussianBlur(13)))
+    out.alpha_composite(body, (edge, edge))
+    return out
 
 
 # The word is unreadable at the 16 points of a toolbar button, so the button is a shield in SYBA blue.
@@ -127,19 +150,27 @@ SHIELD = (
 
 
 def main():
-    mac = tile("default", inset=100)
+    default = glass("default")
+    mac = on_desktop(default)
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
-            save(png(mac, size * scale), f"appiconset/icon_{size}x{size}_{scale}x.png")
+            save(mac.resize((size * scale, size * scale), Image.LANCZOS), f"appiconset/icon_{size}x{size}_{scale}x.png")
     for look in LOOKS:
+        if look == "dark":
+            continue
         save(png(tile(look), 512), f"app-icons/{look}-flat.png")
         if look != "default":
-            save(png(tile(look, inset=100), 512), f"app-icons/{look}.png")
-    save(png(tile("default"), 512), "app-icon.png")
-    save(png(tile("default"), 32), "new-tab-mark.png")
-    layered("AppIcon.icon", {"light": "#007BFF", "dark": "#007BFF", "tinted": "#FFFFFF"})
-    layered("AppIcon-Dev.icon", {"light": "#FF9F0A", "dark": "#FF9F0A", "tinted": "#FFFFFF"})
-    png(tile("default"), 256).save(
+            save(on_desktop(glass(look)).resize((512, 512), Image.LANCZOS), f"app-icons/{look}.png")
+    save(default.resize((512, 512), Image.LANCZOS), "app-icon.png")
+    save(default.resize((32, 32), Image.LANCZOS), "new-tab-mark.png")
+    layered(OUT / "AppIcon.icon", {
+        "light": LOOKS["default"], "dark": LOOKS["dark"], "tinted": ("#8E96A0", "#68717C", "#FFFFFF"),
+    })
+    layered(OUT / "AppIcon-Dev.icon", {
+        "light": ("#0B1220", "#05080F", "#FF9F0A"), "dark": ("#0B1220", "#05080F", "#FF9F0A"),
+        "tinted": ("#3A3F47", "#1C1F24", "#FFFFFF"),
+    })
+    default.resize((256, 256), Image.LANCZOS).save(
         OUT / "SYBA.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)]
     )
     buffer = io.BytesIO()

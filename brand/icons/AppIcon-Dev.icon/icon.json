@@ -2,10 +2,12 @@
   "groups": [
     {
       "name": "syba",
+      "lighting": "individual",
+      "blur-material": 0.42,
       "layers": [
         {
           "name": "syba",
-          "glass": false,
+          "glass": true,
           "image-name-specializations": [
             {
               "value": "syba-light.svg"
@@ -22,9 +24,10 @@
         }
       ],
       "shadow": {
-        "kind": "neutral",
-        "opacity": 0.3
+        "kind": "layer-color",
+        "opacity": 0.46
       },
+      "specular": true,
       "translucency": {
         "enabled": false,
         "value": 0.5

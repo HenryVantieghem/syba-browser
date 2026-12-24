@@ -2,10 +2,12 @@
   "groups": [
     {
       "name": "syba",
+      "lighting": "individual",
+      "blur-material": 0.42,
       "layers": [
         {
           "name": "syba",
-          "glass": false,
+          "glass": true,
           "image-name-specializations": [
             {
               "value": "syba-light.svg"
@@ -22,9 +24,10 @@
         }
       ],
       "shadow": {
-        "kind": "neutral",
-        "opacity": 0.3
+        "kind": "layer-color",
+        "opacity": 0.46
       },
+      "specular": true,
       "translucency": {
         "enabled": false,
         "value": 0.5
@@ -40,8 +43,8 @@
     {
       "value": {
         "linear-gradient": [
-          "srgb:0.04314,0.07059,0.12549,1.00000",
-          "srgb:0.01961,0.03137,0.05882,1.00000"
+          "srgb:0.77255,0.85098,0.91765,1.00000",
+          "srgb:0.60784,0.72549,0.82353,1.00000"
         ],
         "orientation": {
           "start": {
@@ -59,8 +62,8 @@
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "srgb:0.04314,0.07059,0.12549,1.00000",
-          "srgb:0.01961,0.03137,0.05882,1.00000"
+          "srgb:0.07843,0.13333,0.20000,1.00000",
+          "srgb:0.02745,0.06275,0.10196,1.00000"
         ],
         "orientation": {
           "start": {
@@ -78,8 +81,8 @@
       "appearance": "tinted",
       "value": {
         "linear-gradient": [
-          "srgb:0.22745,0.24706,0.27843,1.00000",
-          "srgb:0.10980,0.12157,0.14118,1.00000"
+          "srgb:0.55686,0.58824,0.62745,1.00000",
+          "srgb:0.40784,0.44314,0.48627,1.00000"
         ],
         "orientation": {
           "start": {

@@ -3,7 +3,7 @@
 # Runs on the release Mac, where the keys are. Usage: release-when-compiled.sh <run id> <ardia checkout> <syba-chrome-extension> <watcher .app> <out dir>
 # Needs what release-mac.sh needs, and gh signed in. Publishing the draft stays a separate step.
 set -euo pipefail
-here="$(cd "$(dirname "$0")/.." && pwd)"; run="$1"; tree="$2"; shield="$3"; watcher="$4"; out="$5"
+here="$(cd "$(dirname "$0")/.." && pwd)"; run="$1"; tree="$2"; shield="$3"; watcher="$4"; mkdir -p "$5"; out="$(cd "$5" && pwd)"
 version="$(awk -F= '$1=="SYBA_VERSION"{print $2}' "$here/upstream.env")"; tag="v$version"
 cd "$here"
 say() { echo "$(date '+%H:%M:%S') release-when-compiled.sh: $*"; }

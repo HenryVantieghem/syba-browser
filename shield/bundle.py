@@ -95,6 +95,27 @@ def start_on(target):
     path.write_text(code)
 
 
+def open_once(target):
+    """"Open it once anyway" has to beat the redirect above, or the page would loop back to the warning.
+    The rule holds for that one tab, until the browser closes."""
+    path = target / "background" / "background.js"
+    code = path.read_text()
+    armed = "            _proceedOnce.set(msg.url, Date.now());\n"
+    if code.count(armed) != 1:
+        die("Shield's open-once code moved; check open_once")
+    path.write_text(code.replace(armed, armed + """            const tabId = sender?.tab?.id;
+            if (proceedHost && tabId > 0) {
+              await chrome.declarativeNetRequest.updateSessionRules({
+                removeRuleIds: [tabId],
+                addRules: [{
+                  id: tabId, priority: 3, action: { type: 'allowAllRequests' },
+                  condition: { urlFilter: `||${proceedHost}^`, resourceTypes: ['main_frame', 'sub_frame'], tabIds: [tabId] },
+                }],
+              }).catch(() => {});
+            }
+"""))
+
+
 def main():
     if len(sys.argv) != 3:
         die("usage: bundle.py <syba-chrome-extension> <destination>")
@@ -126,6 +147,7 @@ def main():
     manifest.pop("storage")
     ask_not_to_sell(manifest, target)
     start_on(target)
+    open_once(target)
     rules = explain_blocks(json.loads((source / BLOCKLIST).read_text()))
     (target / BLOCKLIST).write_text(json.dumps(rules, separators=(",", ":")) + "\n")
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")

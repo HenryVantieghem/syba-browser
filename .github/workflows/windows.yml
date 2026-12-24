@@ -1,0 +1,121 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    name: Brand Ardia, bundle Shield
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Get Ardia at the pinned commit
+        run: |
+          set -euo pipefail
+          . ./upstream.env
+          git clone --quiet --depth 1 --branch "$ARDIA_TAG" https://github.com/ardia-browser/ardia work/ardia
+          test "$(git -C work/ardia rev-parse HEAD)" = "$ARDIA_COMMIT"
+      - name: Put SYBA's name on it
+        run: python3 brand/apply.py work/ardia
+      - name: Bundle SYBA Shield from the Chrome Web Store
+        run: |
+          set -euo pipefail
+          id=$(python3 -c 'import json; print(json.load(open("brand/brand.json"))["shield_id"])')
+          curl -fsSL -o work/shield.crx "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=150.0.0.0&acceptformat=crx3&x=id%3D$id%26uc"
+          mkdir work/store && (cd work/store && unzip -q ../shield.crx || test -f manifest.json)
+          python3 shield/bundle.py work/store work/syba-shield
+      - name: Get uBlock Origin and turn on the extra lists
+        run: |
+          set -euo pipefail
+          UBO_VENDOR_DIR="$PWD/work/ubo" UBO_LOCKED=1 bash work/ardia/crates/ardia-app/resources/ubo.sh
+          python3 shield/blocklists.py work/ubo/ubo/ext
+      - name: Get the engine and put SYBA's name in its texts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pinned=work/ardia/scripts/windows/engine/prebuilt.json
+          release=$(jq -r .release "$pinned"); asset=$(jq -r .x64.asset "$pinned")
+          gh release download "$release" --repo ardia-browser/ardia --pattern "$asset" --dir work
+          echo "$(jq -r .x64.sha256 "$pinned")  work/$asset" | sha256sum -c -
+          mkdir work/unpacked && unzip -q "work/$asset" -d work/unpacked
+          mv "$(dirname "$(find work/unpacked -name chrome.exe -print -quit)")" work/engine
+          python3 brand/patch_engine.py work/engine
+      - name: Pack
+        run: tar -C work --exclude=ardia/.git --zstd -cf sources.tar.zst ardia syba-shield ubo engine
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sources
+          path: sources.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  installer:
+    name: Build and test the installer
+    needs: sources
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sources
+      - name: Unpack
+        shell: bash
+        run: |
+          set -euo pipefail
+          zstd -dc sources.tar.zst | tar -C "$(cygpath -u "$RUNNER_TEMP")" -xf -
+          rm sources.tar.zst
+          . ./upstream.env
+          { echo "VERSION=$SYBA_VERSION"; echo "BUILD=$SYBA_BUILD"; echo "ARDIA_RELEASE_VERSION=$SYBA_VERSION"; } >> "$GITHUB_ENV"
+      - name: Compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/ardia"
+          rustup target add "$TARGET"
+          cargo build --locked --release -p ardia-app-host --target "$TARGET"
+          pwsh -NoProfile -File scripts/windows/update-verify.ps1 -Cpu x64 -Out "$RUNNER_TEMP/verify"
+      - name: Assemble
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          & "$t/ardia/scripts/windows/assemble-gpui.ps1" -Engine "$t/engine" -AppDll "$t/ardia/target/$env:TARGET/release/ardia_app_host.dll" -UboDir "$t/ubo/ubo/ext" -UpdateVerify "$t/verify/ardia-update-verify.exe" -Out "$t/SYBA" -Shippable -Version $env:VERSION -Build $env:BUILD
+          Copy-Item -Recurse "$t/syba-shield" "$t/SYBA/Resources/Extensions/syba-shield"
+          & "$t/ardia/scripts/windows/dependency-check.ps1" -App "$t/SYBA"
+      - name: Open it and load pages
+        shell: pwsh
+        timeout-minutes: 30
+        run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/smoke-gpui.ps1" -App "$env:RUNNER_TEMP/SYBA" -Out "$env:RUNNER_TEMP/smoke-gpui" -ExpectedVersion $env:VERSION'
+      - name: Make the installer
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/make-installer.ps1" -Source "$env:RUNNER_TEMP/SYBA" -Out "$env:RUNNER_TEMP/installer" -Cpu x64 -Version $env:VERSION'
+      - name: Install and uninstall it
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/installer-check.ps1" -Setup "$env:RUNNER_TEMP/installer/SYBA-Browser-Setup-x64.exe"'
+      - name: Name the release files
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/release-files.ps1" -Installer "$env:RUNNER_TEMP/installer" -Identity "$env:RUNNER_TEMP/SYBA/Ardia.build.json" -Cpu x64 -Out "$env:RUNNER_TEMP/release"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: SYBA-Browser-windows-x64
+          path: ${{ runner.temp }}/release
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke-gpui
+          if-no-files-found: ignore

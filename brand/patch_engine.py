@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Put SYBA's name in a copy of Ardia's prebuilt engine. Usage: patch_engine.py <Chromium Framework.framework>
+"""Put SYBA's name in a copy of Ardia's prebuilt engine.
+Usage: patch_engine.py <Chromium Framework.framework | Windows engine folder>
 
 The engine is prebuilt, so text inside the binary keeps its length: SYBA is a letter shorter than
 Ardia, and a second space fills the gap. The language files are rebuilt, so menus read normally.
@@ -30,8 +31,7 @@ def die(message):
     sys.exit(f"patch_engine.py: {message}")
 
 
-def patch_binary(path):
-    pairs = [SAFE_STORAGE, *((old, new.ljust(len(old))) for old, new in WHOLE.items())]
+def patch_binary(path, pairs):
     with open(path, "r+b") as handle, mmap.mmap(handle.fileno(), 0) as data:
         for old, new in pairs:
             if len(old) != len(new):
@@ -91,14 +91,25 @@ def patch_ids(version_dir):
     return changed
 
 
+def patch_windows(engine):
+    texts = patch_binary(engine / "chrome.dll", [])
+    names = sum(patch_pak(path) for path in sorted((engine / "locales").glob("*.pak")))
+    if names < 100:
+        die(f"only {names} names in the language files changed")
+    print(f"patch_engine.py: {texts} engine texts, {names} names in language files")
+
+
 def main():
     if len(sys.argv) != 2:
-        die("usage: patch_engine.py <Chromium Framework.framework>")
+        die("usage: patch_engine.py <Chromium Framework.framework | Windows engine folder>")
     framework = pathlib.Path(sys.argv[1])
+    if (framework / "chrome.dll").is_file():
+        return patch_windows(framework)
     if "ardia-engines" in str(framework.resolve()):
         die("this is the shared engine cache; patch the copy inside the app")
     version = (framework / "Versions" / "Current").resolve()
-    texts = patch_binary(version / "Chromium Framework")
+    texts = patch_binary(version / "Chromium Framework",
+                         [SAFE_STORAGE, *((old, new.ljust(len(old))) for old, new in WHOLE.items())])
     names = sum(patch_pak(path) for path in sorted(version.rglob("locale.pak")))
     ids = patch_ids(version)
     if names < 100 or ids < 9:

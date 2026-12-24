@@ -24,7 +24,7 @@ def fingerprint(folder):
 def main():
     folder = pathlib.Path(sys.argv[1])
     mark = folder.with_name(folder.name + ".fingerprint")
-    if fingerprint(folder) != mark.read_text().strip():
+    if mark.exists() and fingerprint(folder) != mark.read_text().strip():
         sys.exit("blocklists.py: the uBlock folder doesn't match its fingerprint before the change")
     path = folder / "assets" / "assets.json"
     assets = json.loads(path.read_text())
@@ -33,7 +33,8 @@ def main():
             sys.exit(f"blocklists.py: uBlock no longer has {name}")
         assets[name].pop("off", None)
     path.write_text(json.dumps(assets, ensure_ascii=False, indent=2) + "\n")
-    mark.write_text(fingerprint(folder) + "\n")
+    if mark.exists():
+        mark.write_text(fingerprint(folder) + "\n")
     print(f"blocklists.py: {len(ON)} more lists on")
 
 

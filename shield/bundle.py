@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Make the built-in copy of SYBA Shield. Usage: bundle.py <syba-chrome-extension> <destination>
 
-Same code as the Chrome Web Store build. Only the manifest changes: the store key keeps the
-extension's ID (so sybainsurance.com's sign-in recognises it), and what Chrome asks for one prompt at
-a time is granted up front, because the person chose a browser that comes with Shield.
+Same detectors as the Chrome Web Store build. The store key keeps the extension's ID, so
+sybainsurance.com's sign-in recognises it. What Chrome asks for one prompt at a time is granted up
+front, because the person chose a browser that comes with Shield, and protection is free here for good.
 """
 import base64
 import hashlib
@@ -95,6 +95,17 @@ def start_on(target):
     path.write_text(code)
 
 
+def never_pause(target):
+    """The store build pauses after a free day without a plan. In this browser protection stays on for everyone."""
+    path = target / "lib" / "trial.js"
+    code = path.read_text()
+    member = "  if (signedIn && state === 'active') return { ...base, mode: MODE.MEMBER, paused: false };\n"
+    code, changed = re.subn(re.escape(member) + r".*?\n\}\n", lambda _: member + "  return { ...base, mode: 'built_in', paused: false };\n}\n", code, count=1, flags=re.S)
+    if changed != 1:
+        die("Shield's free-day decision moved; check never_pause")
+    path.write_text(code)
+
+
 def open_once(target):
     """"Open it once anyway" has to beat the redirect above, or the page would loop back to the warning.
     The rule holds for that one tab, until the browser closes."""
@@ -149,6 +160,7 @@ def main():
     manifest.pop("storage")
     ask_not_to_sell(manifest, target)
     start_on(target)
+    never_pause(target)
     open_once(target)
     rules = explain_blocks(json.loads((source / BLOCKLIST).read_text()))
     (target / BLOCKLIST).write_text(json.dumps(rules, separators=(",", ":")) + "\n")

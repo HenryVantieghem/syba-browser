@@ -192,7 +192,24 @@ def servers(tree):
         f'pub const LINUX_UPDATE_PUBLIC_KEY: [u8; PUBLIC_KEY_BYTES] = [{key}];\n\nconst VERSION_PREFIX: &str = "version ";\n',
     )
     tree.replace(f"{core}/windows.rs", "https://github.com/ardia-browser/ardia/releases/download/", BRAND["updates"])
-    tree.replace("crates/ardia-ui/src/report/state.rs", "https://ardia.dev/api/feedback", BRAND["feedback"])
+    # Ardia's report form uploads to Ardia's own server. Here every "Report a Problem" opens SYBA's contact page.
+    tree.replace("crates/ardia-ui/src/report/state.rs", "https://ardia.dev/api/feedback", support)
+    tree.replace(
+        "crates/ardia-ui/src/msg.rs",
+        "            Msg::Report(command) => host.report_command(command),\n",
+        "            Msg::Report(crate::report::state::ReportCommand::Open { window, .. }) => {\n"
+        '                host.run_app_command(window, "reportProblem")\n'
+        "            }\n"
+        "            Msg::Report(command) => host.report_command(command),\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/menu_bridge/commands/content.rs",
+        "                if crate::report::hub().is_some() {\n"
+        "                    return self.for_ui(window, command, arg);\n"
+        "                }\n"
+        "                self.open_in_tab(REPORT_PROBLEM_URL)?;\n",
+        "                self.open_in_tab(REPORT_PROBLEM_URL)?;\n",
+    )
     windows = "crates/ardia-app/src/windows_updates.rs"
     tree.replace(
         windows,
@@ -294,6 +311,47 @@ def safer_defaults(tree):
     tree.replace(settings, '"searchEngine" => String = "google".to_owned()', '"searchEngine" => String = "duckduckgo".to_owned()')
     tree.replace(settings, '"cliControl" => bool = true', '"cliControl" => bool = false')
     tree.replace(settings, '"webKitFraudWarnings" => bool = false', '"webKitFraudWarnings" => bool = true')
+
+
+def light_defaults(tree):
+    settings = "crates/ardia-state/src/settings.rs"
+    tree.replace(settings, 'Dark = "dark" } default Auto);', 'Dark = "dark" } default Light);')
+    tree.replace(settings, '"appearance" => Appearance = Appearance::Auto', '"appearance" => Appearance = Appearance::Light')
+    tree.replace(settings, '"extendWebsiteColor" => bool = true', '"extendWebsiteColor" => bool = false')
+    tree.replace(
+        "crates/ardia-state/src/profiles.rs",
+        '"Personal",\n            ProfileColor::Plum,',
+        '"Personal",\n            ProfileColor::Neutral,',
+    )
+    # Layout presets must not override the defaults or the user's saved appearance.
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/flow.rs",
+        "        values\n    }\n}\n\nfn object(",
+        '        values.remove("appearance");\n'
+        '        values.remove("extendWebsiteColor");\n'
+        "        values\n    }\n}\n\nfn object(",
+    )
+    schema = tree.path("crates/ardia-app/src/control_ops/setting_schemas.json")
+    entries = json.loads(schema.read_text())
+    for key, old, new in (("appearance", "auto", "light"), ("extendWebsiteColor", True, False)):
+        entry, = (item for item in entries if item["key"] == key)
+        if entry["default"] != old:
+            die(f"{schema}: unexpected default for {key}")
+        entry["default"] = new
+    schema.write_text(json.dumps(entries, ensure_ascii=False, indent=1) + "\n")
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/tests.rs",
+        'values: super::flow::patch(&[("appearance", json!("auto"))]),',
+        'values: super::flow::patch(&[("appearance", json!("light"))]),',
+    )
+    # Tests of OS appearance changes need to opt into matching the system.
+    tree.replace(
+        "crates/ardia-ui/src/look.rs",
+        "        BrowserState::from_session(SessionData::fresh(LoadOptions::default()), 0)\n    }",
+        "        let mut session = SessionData::fresh(LoadOptions::default());\n"
+        "        session.settings.appearance = Appearance::Auto;\n"
+        "        BrowserState::from_session(session, 0)\n    }",
+    )
 
 
 def shield(tree):
@@ -465,6 +523,7 @@ def main():
     telemetry_off(tree)
     setup_codes_off(tree)
     safer_defaults(tree)
+    light_defaults(tree)
     shield(tree)
     watch(tree)
     account(tree)

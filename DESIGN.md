@@ -2,7 +2,8 @@
 
 SYBA Browser uses Ardia's design system unchanged. Every color, size, control and movement below is Ardia's
 ([source](https://github.com/ardia-browser/ardia/tree/8b25755537f6e9850031542a9ea399ede35983c3/.agents/skills/ardia-design-system)).
-SYBA adds its name, its icon, a white start and its own pages for warnings and sign-in, and nothing else.
+SYBA adds its name, its icon, a white start, two fixes on the setup screens and its own pages for warnings and sign-in,
+and nothing else.
 
 `tests/same-design.sh <branded checkout>` proves it: it fails when a shared control, color, spacing, type, motion or sidebar
 file differs from Ardia's in anything but the product's name.
@@ -16,6 +17,7 @@ file differs from Ardia's in anything but the product's name.
 | First look | Light and white: `appearance` starts at Light, the first profile is Neutral, and pages don't tint the sidebar |
 | Blue `#007BFF` | The word in the logo only. Controls keep Ardia's accent |
 | Warning page | Says what was stopped and why, in plain words. The strongest button leads away from the danger |
+| Setup screens | A tile that stands for two browsers shows both icons (Brave or Edge). Quiet labels use tab text, not secondary |
 
 ## Principles
 
@@ -51,7 +53,8 @@ file differs from Ardia's in anything but the product's name.
 | Go button | `#0F182C`, hover `#1B2640`, pressed `#26314A` |
 | Destructive, warning, success | `#FF3B30`, `#FF9500`, `#34C759` |
 
-Dark values are in `crates/ardia-theme/src/tokens.rs`. Text has at least 4.5:1 contrast and controls 3:1, in every theme.
+Dark values are in `crates/ardia-theme/src/tokens.rs`. Ardia's rule is at least 4.5:1 for text and 3:1 for controls. Its light
+secondary text misses that: 3.8 to 4.0:1 on the setup screens. Use tab text (about 7:1) where a label has to be read.
 
 ## Sizes
 

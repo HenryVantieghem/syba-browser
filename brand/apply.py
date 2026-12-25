@@ -531,6 +531,95 @@ def account(tree):
     )
 
 
+def setup_screen(tree):
+    """One tile can stand for two browsers, so it carries both icons; labels there read at 4.5:1 or better."""
+    source = "crates/ardia-ui/src/onboarding/source.rs"
+    tree.replace(
+        source,
+        "pub(crate) fn bundled_browser_icon(",
+        """fn shared_icons(tile: &SourceTile) -> Option<[Arc<Image>; 2]> {
+    if tile.found {
+        return None;
+    }
+    let group = GROUPS.iter().find(|group| group[0].source == tile.source)?;
+    let other = group.iter().find(|c| c.source != tile.source)?;
+    Some([bundled_image(tile.source)?, bundled_image(other.source)?])
+}
+
+pub(crate) fn bundled_browser_icon(""",
+    )
+    tree.replace(
+        source,
+        "pub const PICK_MARK: f32 = FLOW_ICON * 0.64;\n",
+        "pub const PICK_MARK: f32 = FLOW_ICON * 0.64;\npub const SHARED_MARK: f32 = 0.6;\n",
+    )
+    tree.replace(
+        source,
+        "        let image = source.and_then(|tile| {\n",
+        """        if let Some([first, second]) = source.and_then(shared_icons) {
+            let icon = |image: Arc<Image>| img(image).absolute().size(px(side * SHARED_MARK));
+            return div()
+                .relative()
+                .flex_none()
+                .size(px(side))
+                .child(icon(first).top_0().left_0())
+                .child(icon(second).bottom_0().right_0())
+                .into_any_element();
+        }
+        let image = source.and_then(|tile| {
+""",
+    )
+    tree.replace(
+        source,
+        "Option<Arc<Image>> {\n        bundled_image(tile.source)\n",
+        "Option<Arc<Image>> {\n        if shared_icons(tile).is_some() {\n            return None;\n        }\n"
+        "        bundled_image(tile.source)\n",
+    )
+    tree.replace(
+        source,
+        "        let image = tile.and_then(|tile| {\n",
+        """        if let Some(icons) = tile.and_then(shared_icons) {
+            return div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .gap(px(space::XS))
+                .children(icons.map(|icon| img(icon).size(px(SOURCE_TILE_ICON)).flex_none()))
+                .into_any_element();
+        }
+        let image = tile.and_then(|tile| {
+""",
+    )
+    tree.replace(
+        source,
+        '        let tag = format!("Starts out {}-style", preset.name());\n',
+        """        let tag = match tile.as_ref().filter(|t| shared_icons(t).is_some()) {
+            Some(shared) => format!("Starts out like {}", shared.name),
+            None => format!("Starts out {}-style", preset.name()),
+        };
+""",
+    )
+    # Ardia's secondary text (50%) is about 3.8:1 here. Its tab text (68%) is about 7:1.
+    parts = "crates/ardia-ui/src/onboarding/parts.rs"
+    tree.replace(
+        parts,
+        "        let actions = Colors::over_backdrop(dark, look.glass);\n        let p = actions.control_palette(&look.p);\n",
+        "        let mut actions = Colors::over_backdrop(dark, look.glass);\n        let p = actions.control_palette(&look.p);\n"
+        "        actions.no_thanks_text = p.text_tab;\n",
+    )
+    tree.replace(parts, "subtitle: p.text_secondary,", "subtitle: p.text_tab,", 2)
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/screens.rs",
+        '        Segmented::new("onboarding-setup-mode", selected, &self.look.p)\n',
+        """        let p = crate::look::Palette {
+            text_secondary: self.look.p.text_tab,
+            ..self.look.p
+        };
+        Segmented::new("onboarding-setup-mode", selected, &p)
+""",
+    )
+
+
 def overlay(tree):
     source = ROOT / "overlay"
     for path in sorted(source.rglob("*")):
@@ -571,6 +660,7 @@ def main():
     page_names(tree)
     watch(tree)
     account(tree)
+    setup_screen(tree)
     overlay(tree)
     subprocess.run([sys.executable, str(HERE / "icons.py"), str(root)], check=True)
     left = subprocess.run(

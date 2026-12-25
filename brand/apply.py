@@ -620,6 +620,124 @@ pub(crate) fn bundled_browser_icon(""",
     )
 
 
+def syba_blue(tree):
+    """White stays the main color; what Ardia draws in navy, black or pale blue is SYBA's blue."""
+    tokens = "crates/ardia-theme/src/tokens.rs"
+    tree.replace(tokens, "hex(0x6395FC)", "hex(0x0066FF)", 2)
+    tree.replace(tokens, "ring_radio_on: LIGHT_BASE.text,", "ring_radio_on: hex(0x0066FF),")
+    tree.replace(tokens, "ring_radio_on: DARK_BASE.text,", "ring_radio_on: hex(0x81A8FD),")
+    # White is the first profile's color. Ardia gives it a gray Go button; every other profile keeps its own tint.
+    tree.replace(
+        "crates/ardia-theme/src/profile_theme.rs",
+        "            look_go_button(&mut roles, &[accent]);\n        }\n        Theme {\n",
+        """            look_go_button(&mut roles, &[accent]);
+        }
+        if family == ThemeFamily::Preset(ProfileColor::Neutral) {
+            let [rest, hover, pressed] = if dark {
+                [0x81A8FD, 0x9BBAFD, 0x6B96F5]
+            } else {
+                [0x0066FF, 0x0052CC, 0x0047B3]
+            };
+            roles.go_button = RgbaColor::hex(rest);
+            roles.go_button_hover = RgbaColor::hex(hover);
+            roles.go_button_pressed = RgbaColor::hex(pressed);
+        }
+        Theme {
+""",
+    )
+    # Continue, Sign in and Create account match the Go button.
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/parts.rs",
+        "        actions.no_thanks_text = p.text_tab;\n",
+        "        actions.no_thanks_text = p.text_tab;\n"
+        "        actions.primary = p.go;\n"
+        "        actions.primary_hover = p.go_hover;\n"
+        "        actions.primary_text = p.on_go;\n",
+    )
+
+
+def syba_addresses(tree):
+    """Built-in pages read syba:// wherever an address shows, and syba:// works when typed. Inside it stays ardia://,
+    so saved tabs, history and plugins keep working."""
+    url = "crates/ardia-omnibox/src/url.rs"
+    tree.replace(url, '    "ardia",\n    "chrome",\n', '    "ardia",\n    "syba",\n    "chrome",\n')
+    tree.replace(
+        url,
+        "pub fn display_url(url: &str) -> String {\n    let mut shown = url_for_display(url);\n",
+        """pub fn shown_address(address: String) -> String {
+    let (view_source, rest) = match address.strip_prefix("view-source:") {
+        Some(rest) => ("view-source:", rest),
+        None => ("", address.as_str()),
+    };
+    match rest.strip_prefix("ardia://") {
+        Some(page) => format!("{view_source}syba://{page}"),
+        None => address,
+    }
+}
+
+pub fn display_url(url: &str) -> String {
+    let mut shown = shown_address(url_for_display(url));
+""",
+    )
+    tree.replace(
+        url,
+        "    if let Some(app) = app_url_origin(url) {\n        return app;\n",
+        "    if let Some(app) = app_url_origin(url) {\n        return shown_address(app);\n",
+    )
+    tree.replace(
+        url,
+        '    if let Some(app) = split_app(url, APP_SCHEME).or_else(|| split_app(url, "chrome")) {\n',
+        '    if let Some(app) = [APP_SCHEME, "chrome", "syba"]\n'
+        "        .into_iter()\n"
+        "        .find_map(|scheme| split_app(url, scheme))\n    {\n",
+    )
+    tree.replace(
+        url,
+        'breadcrumb_host(input), "view-source:ardia://version"',
+        'breadcrumb_host(input), "view-source:syba://version"',
+    )
+    tree.replace(
+        url,
+        '        assert_eq!(display_url("ardia://settings/"), "ardia://settings");\n',
+        '        assert_eq!(display_url("ardia://settings/"), "syba://settings");\n'
+        '        assert_eq!(fixup_url("syba://settings"), Some("ardia://settings".into()));\n',
+    )
+    tree.replace(
+        "crates/ardia-ui/src/content/toolbar.rs",
+        "let full = ardia_state::omnibox::url::url_for_display(url);",
+        "let full = ardia_state::omnibox::url::shown_address(\n"
+        "            ardia_state::omnibox::url::url_for_display(url),\n        );",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/window/page_overlays.rs",
+        "        to_app_url(url)\n    };\n    decode_uri(&shown)",
+        "        ardia_state::omnibox::url::shown_address(to_app_url(url))\n    };\n    decode_uri(&shown)",
+    )
+    tree.replace(
+        "crates/ardia-state/src/tabs.rs",
+        "        if let Some(app) = app_url_origin(&self.url) {\n            return app;\n",
+        "        if let Some(app) = app_url_origin(&self.url) {\n"
+        "            return crate::omnibox::url::shown_address(app);\n",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/pages/history_model.rs",
+        "    if let Some(origin) = app_url_origin(url) {\n        return origin;\n",
+        "    if let Some(origin) = app_url_origin(url) {\n"
+        "        return ardia_state::omnibox::url::shown_address(origin);\n",
+    )
+    tree.replace("crates/ardia-state/src/tabs.rs", 'app.label(), "ardia://settings"', 'app.label(), "syba://settings"')
+    tree.replace(
+        "crates/ardia-ui/src/pages/history_model.rs",
+        'host_label("ardia://settings/tabs"), "ardia://settings"',
+        'host_label("ardia://settings/tabs"), "syba://settings"',
+    )
+    tree.replace(
+        "crates/ardia-app/assets/meadow/index.html",
+        '<span class="wordmark">Ardia</span>',
+        '<span class="wordmark">SYBA</span>',
+    )
+
+
 def overlay(tree):
     source = ROOT / "overlay"
     for path in sorted(source.rglob("*")):
@@ -661,6 +779,8 @@ def main():
     watch(tree)
     account(tree)
     setup_screen(tree)
+    syba_blue(tree)
+    syba_addresses(tree)
     overlay(tree)
     subprocess.run([sys.executable, str(HERE / "icons.py"), str(root)], check=True)
     left = subprocess.run(

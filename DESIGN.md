@@ -1,12 +1,13 @@
 # SYBA Browser design system
 
-SYBA Browser uses Ardia's design system unchanged. Every color, size, control and movement below is Ardia's
+SYBA Browser uses Ardia's design system. Every size, control, layout and movement below is Ardia's, and so is every color
+except SYBA's blue
 ([source](https://github.com/ardia-browser/ardia/tree/8b25755537f6e9850031542a9ea399ede35983c3/.agents/skills/ardia-design-system)).
-SYBA adds its name, its icon, a white start, two fixes on the setup screens and its own pages for warnings and sign-in,
+SYBA adds its name, its icon, a white start with its blue, two fixes on the setup screens and its own pages for warnings and sign-in,
 and nothing else.
 
 `tests/same-design.sh <branded checkout>` proves it: it fails when a shared control, color, spacing, type, motion or sidebar
-file differs from Ardia's in anything but the product's name.
+file differs from Ardia's in anything but the product's name and the blue listed in `tests/syba-blue.txt`.
 
 ## What is SYBA's
 
@@ -15,7 +16,8 @@ file differs from Ardia's in anything but the product's name.
 | App icon | Ardia's glass plate, light, size (824 of 1024) and shadow, with SYBA's word in place of the ridge and sun. Dark mode has a near-black plate. `brand/make_icons.py` draws all of them |
 | Name | SYBA in menus, pages and the address field. Never "Ardia", "Shield" or "extension" |
 | First look | Light and white: `appearance` starts at Light, the first profile is Neutral, and pages don't tint the sidebar |
-| Blue `#007BFF` | The word in the logo only. Controls keep Ardia's accent |
+| Blue | The logo's word is `#007BFF`. Accent, setup choices, Go and Continue are `#0066FF`, hover `#0052CC`, pressed `#0047B3`, with white text; in dark mode `#81A8FD` with black text. A profile with another color keeps Ardia's tint |
+| Addresses | Built-in pages read `syba://`. The code keeps `ardia://` inside |
 | Warning page | Says what was stopped and why, in plain words. The strongest button leads away from the danger |
 | Setup screens | A tile that stands for two browsers shows both icons (Brave or Edge). Quiet labels use tab text, not secondary |
 
@@ -49,8 +51,8 @@ file differs from Ardia's in anything but the product's name.
 | Panel, field, button | `#FFFFFF`; button hover `#F7F7F7`, pressed `#EBEBEB` |
 | Row hover, row selected | black at 5%, `rgba(15,24,44,.08)` |
 | Border, divider | black at 14%, 9% |
-| Accent, form accent | `#6395FC`, `#007AFF` (pressed `#0060D0`) |
-| Go button | `#0F182C`, hover `#1B2640`, pressed `#26314A` |
+| Accent, form accent | `#0066FF`, `#007AFF` (pressed `#0060D0`) |
+| Go button | `#0066FF`, hover `#0052CC`, pressed `#0047B3` |
 | Destructive, warning, success | `#FF3B30`, `#FF9500`, `#34C759` |
 
 Dark values are in `crates/ardia-theme/src/tokens.rs`. Ardia's rule is at least 4.5:1 for text and 3:1 for controls. Its light

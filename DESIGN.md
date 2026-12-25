@@ -16,7 +16,7 @@ file differs from Ardia's in anything but the product's name and the blue listed
 | App icon | Ardia's glass plate, light, size (824 of 1024) and shadow, with SYBA's word in place of the ridge and sun. Dark mode has a near-black plate. `brand/make_icons.py` draws all of them |
 | Name | SYBA in menus, pages and the address field. Never "Ardia", "Shield" or "extension" |
 | First look | Light and white: `appearance` starts at Light, the first profile is Neutral, and pages don't tint the sidebar |
-| Blue | The logo's word is `#007BFF`. Accent, setup choices, Go and Continue are `#0066FF`, hover `#0052CC`, pressed `#0047B3`, with white text; in dark mode `#81A8FD` with black text. A profile with another color keeps Ardia's tint |
+| Blue | The logo's word is `#007BFF`. The New Tab wordmark, on the white profile, is `#0066FF`. Accent, setup choices, Go and Continue are `#0066FF`, hover `#0052CC`, pressed `#0047B3`, with white text; in dark mode `#81A8FD` with black text. A profile with another color keeps Ardia's tint |
 | Addresses | Built-in pages read `syba://`. The code keeps `ardia://` inside |
 | Warning page | Says what was stopped and why, in plain words. The strongest button leads away from the danger |
 | Setup screens | A tile that stands for two browsers shows both icons (Brave or Edge). Quiet labels use tab text, not secondary |

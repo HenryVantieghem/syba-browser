@@ -172,6 +172,19 @@ def open_once(target):
     page.write_text(words.replace(store_label, "Open this site anyway, in this tab until I close it"))
 
 
+def private_windows(manifest, target):
+    """A copy of its own in private windows: the warning page can open there, and private.js keeps visits off the disk."""
+    manifest["incognito"] = "split"
+    shutil.copy(ROOT / "private.js", target / "private.js")
+    worker = target / manifest["background"]["service_worker"]
+    worker.write_text("import '../private.js';\n" + worker.read_text())
+    for page in target.glob("*/*.html"):
+        words = page.read_text()
+        if words.count("<head>") != 1:
+            die(f"{page.name} has no single <head>; check private_windows")
+        page.write_text(words.replace("<head>", '<head>\n<script src="/private.js"></script>'))
+
+
 def main():
     if len(sys.argv) != 3:
         die("usage: bundle.py <syba-chrome-extension> <destination>")
@@ -208,6 +221,7 @@ def main():
     never_pause(target)
     open_once(target)
     scams = built_in_lists(source, target, manifest, privacy)
+    private_windows(manifest, target)
     names.rename(target)
     missed = names.left(target)
     if missed:

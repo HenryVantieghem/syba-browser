@@ -422,7 +422,7 @@ def watch(tree):
     state = "crates/ardia-state/src/settings.rs"
     line = '    webkit_fraud_warnings: "webKitFraudWarnings" => bool = true, any, false;\n'
     tree.replace(state, line, line + '    syba_watch: "sybaWatch" => bool = false, any, false;\n')
-    tree.replace(state, "const LOCAL_ONLY_KEYS: [&str; 19] = [\n", 'const LOCAL_ONLY_KEYS: [&str; 20] = [\n    "sybaWatch",\n')
+    tree.replace(state, "const LOCAL_ONLY_KEYS: [&str; 20] = [\n", 'const LOCAL_ONLY_KEYS: [&str; 21] = [\n    "sybaWatch",\n')
     tree.replace("crates/ardia-app/src/config_settings/excluded.rs", "&[&str] = &[\n", '&[&str] = &[\n    "sybaWatch",\n')
     path = tree.path("crates/ardia-app/src/control_ops/setting_schemas.json")
     schemas = path.read_text()
@@ -456,6 +456,66 @@ def watch(tree):
         "        self.reconcile_syba_watch(state.settings.syba_watch);\n"
         "        if crate::webkit::page::set_fraud_warnings(",
     )
+
+
+def agent_guard(tree):
+    """Programs stay out while a bank, payment, password, health or government site is open (syba_agents.rs)."""
+    state = "crates/ardia-state/src/settings.rs"
+    line = '    syba_watch: "sybaWatch" => bool = false, any, false;\n'
+    tree.replace(state, line, line + '    syba_agent_guard: "sybaAgentGuard" => bool = true, any, false;\n')
+    tree.replace(state, 'const LOCAL_ONLY_KEYS: [&str; 21] = [\n', 'const LOCAL_ONLY_KEYS: [&str; 22] = [\n    "sybaAgentGuard",\n')
+    tree.replace("crates/ardia-app/src/config_settings/excluded.rs", "&[&str] = &[\n", '&[&str] = &[\n    "sybaAgentGuard",\n')
+    tree.replace("crates/ardia-app/src/control_ops/setting_schemas.json", ' {\n  "key": "sybaWatch",', """ {
+  "key": "sybaAgentGuard",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": false,
+  "why": "sybaAgentGuard keeps programs out of banks and passwords, so no program can turn it off",
+  "synced": false
+ },
+ {
+  "key": "sybaWatch",""")
+    tree.replace(
+        "crates/ardia-ui/src/settings/rows.rs",
+        '    row("general.sybaWatch", General, "Protection",',
+        '    row("general.sybaAgentGuard", General, "Protection", "Keep AI agents away from sensitive sites", Toggle("sybaAgentGuard"))\n'
+        '        .explains("While a bank, payment, password, health or government site is open, no AI agent or other program can control your tabs.")\n'
+        '        .keys("syba ai agent program control command line bank banking payment password health government safe block"),\n'
+        '    row("general.sybaWatch", General, "Protection",',
+    )
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod syba_shield;\n", "pub mod syba_agents;\npub mod syba_shield;\n")
+    tree.replace(
+        "crates/ardia-app/src/ipc.rs",
+        "        if !self.program_control_on() && !answers_while_off {\n"
+        '            return Err(ControlError::new("failed", CONTROL_OFF));\n'
+        "        }\n"
+        "        Ok(())\n",
+        "        if !self.program_control_on() && !answers_while_off {\n"
+        '            return Err(ControlError::new("failed", CONTROL_OFF));\n'
+        "        }\n"
+        "        self.syba_admits_program(method)\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/events_pump.rs",
+        "        let update = match event {\n            EngineEvent::TitleChanged { title, .. } => {\n",
+        "        if let EngineEvent::UrlChanged { url, .. } = event {\n"
+        "            self.syba_guard_agents(Some(url));\n"
+        "        }\n"
+        "        let update = match event {\n            EngineEvent::TitleChanged { title, .. } => {\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/program_control.rs",
+        "        self.apply_control_status(|book| book.server_changed(&service.payload));\n",
+        "        self.apply_control_status(|book| book.server_changed(&service.payload));\n"
+        "        self.syba_guard_agents(None);\n",
+    )
+
+
+def insecure_page(tree):
+    """The engine warns about a site without HTTPS in a dialog Ardia never draws, which left a blank page. Use its page."""
+    tree.replace("crates/ardia-engine/src/launch.rs", 'const DISABLED_FEATURES: &str = "', 'const DISABLED_FEATURES: &str = "HttpsFirstDialogUi,')
 
 
 def account(tree):
@@ -660,6 +720,7 @@ def syba_addresses(tree):
     """Built-in pages read syba:// wherever an address shows, and syba:// works when typed. Inside it stays ardia://,
     so saved tabs, history and plugins keep working."""
     url = "crates/ardia-omnibox/src/url.rs"
+    tree.replace(url, "const KNOWN_SCHEMES: [&str; 28] = [", "const KNOWN_SCHEMES: [&str; 29] = [")
     tree.replace(url, '    "ardia",\n    "chrome",\n', '    "ardia",\n    "syba",\n    "chrome",\n')
     tree.replace(
         url,
@@ -777,6 +838,8 @@ def main():
     shield(tree)
     page_names(tree)
     watch(tree)
+    agent_guard(tree)
+    insecure_page(tree)
     account(tree)
     setup_screen(tree)
     syba_blue(tree)

@@ -20,6 +20,8 @@ file differs from Ardia's in anything but the product's name and the blue listed
 | Addresses | Built-in pages read `syba://`. The code keeps `ardia://` inside |
 | Warning page | Says what was stopped and why, in plain words. The strongest button leads away from the danger |
 | Setup screens | A tile that stands for two browsers shows both icons (Brave or Edge). Quiet labels use tab text, not secondary |
+| AI agents | Settings › General › Protection has one row, "Keep AI agents away from sensitive sites", with Ardia's switch and explanation. When it stops a program, Ardia's own notice says which site was the reason |
+| Sites without encryption | The engine's full-page warning, never a blank page |
 
 ## Principles
 

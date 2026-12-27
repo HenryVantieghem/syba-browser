@@ -138,6 +138,19 @@ def glass(look):
         return Image.open(picture).convert("RGBA")
 
 
+def full_square(look, plate=None):
+    """An iPhone icon: the plate runs to the edges, because iOS cuts the corners itself."""
+    top, bottom, ink = LOOKS[look]
+    word = "" if plate else f'<path d="{wordmark_path(WORD)}" fill="{ink}"/>'
+    square = png(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient></defs>'
+        f'<rect width="1024" height="1024" fill="url(#p)"/>{word}</svg>', 1024)
+    if plate:
+        square.alpha_composite(plate)
+    return square.convert("RGB")
+
+
 def on_desktop(plate):
     """The plate at a Mac icon's size, on its soft shadow."""
     edge = (1024 - BODY) // 2
@@ -168,6 +181,8 @@ def main():
         if look == "dark":
             continue
         save(png(tile(look), 512), f"app-icons/{look}-flat.png")
+        save(full_square(look), f"phone/{look}-flat.png")
+        save(full_square(look, glass(look)), f"phone/{look}.png")
         if look != "default":
             save(on_desktop(glass(look)).resize((512, 512), Image.LANCZOS), f"app-icons/{look}.png")
     save(default.resize((512, 512), Image.LANCZOS), "app-icon.png")

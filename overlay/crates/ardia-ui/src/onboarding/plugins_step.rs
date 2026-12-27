@@ -183,7 +183,7 @@ impl OnboardingWindowView {
             })
             .collect();
         super::screens::section_layout(
-            crate::i18n::t("Sign in to SYBA"),
+            crate::i18n::t("Sign in or create your account"),
             None,
             vec![
                 div()

@@ -422,7 +422,7 @@ def watch(tree):
     state = "crates/ardia-state/src/settings.rs"
     line = '    webkit_fraud_warnings: "webKitFraudWarnings" => bool = true, any, false;\n'
     tree.replace(state, line, line + '    syba_watch: "sybaWatch" => bool = false, any, false;\n')
-    tree.replace(state, "const LOCAL_ONLY_KEYS: [&str; 19] = [\n", 'const LOCAL_ONLY_KEYS: [&str; 20] = [\n    "sybaWatch",\n')
+    tree.replace(state, "const LOCAL_ONLY_KEYS: [&str; 20] = [\n", 'const LOCAL_ONLY_KEYS: [&str; 21] = [\n    "sybaWatch",\n')
     tree.replace("crates/ardia-app/src/config_settings/excluded.rs", "&[&str] = &[\n", '&[&str] = &[\n    "sybaWatch",\n')
     path = tree.path("crates/ardia-app/src/control_ops/setting_schemas.json")
     schemas = path.read_text()
@@ -456,6 +456,66 @@ def watch(tree):
         "        self.reconcile_syba_watch(state.settings.syba_watch);\n"
         "        if crate::webkit::page::set_fraud_warnings(",
     )
+
+
+def agent_guard(tree):
+    """Programs stay out while a bank, payment, password, health or government site is open (syba_agents.rs)."""
+    state = "crates/ardia-state/src/settings.rs"
+    line = '    syba_watch: "sybaWatch" => bool = false, any, false;\n'
+    tree.replace(state, line, line + '    syba_agent_guard: "sybaAgentGuard" => bool = true, any, false;\n')
+    tree.replace(state, 'const LOCAL_ONLY_KEYS: [&str; 21] = [\n', 'const LOCAL_ONLY_KEYS: [&str; 22] = [\n    "sybaAgentGuard",\n')
+    tree.replace("crates/ardia-app/src/config_settings/excluded.rs", "&[&str] = &[\n", '&[&str] = &[\n    "sybaAgentGuard",\n')
+    tree.replace("crates/ardia-app/src/control_ops/setting_schemas.json", ' {\n  "key": "sybaWatch",', """ {
+  "key": "sybaAgentGuard",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": false,
+  "why": "sybaAgentGuard keeps programs out of banks and passwords, so no program can turn it off",
+  "synced": false
+ },
+ {
+  "key": "sybaWatch",""")
+    tree.replace(
+        "crates/ardia-ui/src/settings/rows.rs",
+        '    row("general.sybaWatch", General, "Protection",',
+        '    row("general.sybaAgentGuard", General, "Protection", "Keep AI agents away from sensitive sites", Toggle("sybaAgentGuard"))\n'
+        '        .explains("While a bank, payment, password, health or government site is open, no AI agent or other program can control your tabs.")\n'
+        '        .keys("syba ai agent program control command line bank banking payment password health government safe block"),\n'
+        '    row("general.sybaWatch", General, "Protection",',
+    )
+    tree.replace("crates/ardia-app/src/lib.rs", "pub mod syba_shield;\n", "pub mod syba_agents;\npub mod syba_shield;\n")
+    tree.replace(
+        "crates/ardia-app/src/ipc.rs",
+        "        if !self.program_control_on() && !answers_while_off {\n"
+        '            return Err(ControlError::new("failed", CONTROL_OFF));\n'
+        "        }\n"
+        "        Ok(())\n",
+        "        if !self.program_control_on() && !answers_while_off {\n"
+        '            return Err(ControlError::new("failed", CONTROL_OFF));\n'
+        "        }\n"
+        "        self.syba_admits_program(method)\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/events_pump.rs",
+        "        let update = match event {\n            EngineEvent::TitleChanged { title, .. } => {\n",
+        "        if let EngineEvent::UrlChanged { url, .. } = event {\n"
+        "            self.syba_guard_agents(Some(url));\n"
+        "        }\n"
+        "        let update = match event {\n            EngineEvent::TitleChanged { title, .. } => {\n",
+    )
+    tree.replace(
+        "crates/ardia-app/src/program_control.rs",
+        "        self.apply_control_status(|book| book.server_changed(&service.payload));\n",
+        "        self.apply_control_status(|book| book.server_changed(&service.payload));\n"
+        "        self.syba_guard_agents(None);\n",
+    )
+
+
+def insecure_page(tree):
+    """The engine warns about a site without HTTPS in a dialog Ardia never draws, which left a blank page. Use its page."""
+    tree.replace("crates/ardia-engine/src/launch.rs", 'const DISABLED_FEATURES: &str = "', 'const DISABLED_FEATURES: &str = "HttpsFirstDialogUi,')
 
 
 def account(tree):
@@ -620,6 +680,125 @@ pub(crate) fn bundled_browser_icon(""",
     )
 
 
+def syba_blue(tree):
+    """White stays the main color; what Ardia draws in navy, black or pale blue is SYBA's blue."""
+    tokens = "crates/ardia-theme/src/tokens.rs"
+    tree.replace(tokens, "hex(0x6395FC)", "hex(0x0066FF)", 2)
+    tree.replace(tokens, "ring_radio_on: LIGHT_BASE.text,", "ring_radio_on: hex(0x0066FF),")
+    tree.replace(tokens, "ring_radio_on: DARK_BASE.text,", "ring_radio_on: hex(0x81A8FD),")
+    # White is the first profile's color. Ardia gives it a gray Go button; every other profile keeps its own tint.
+    tree.replace(
+        "crates/ardia-theme/src/profile_theme.rs",
+        "            look_go_button(&mut roles, &[accent]);\n        }\n        Theme {\n",
+        """            look_go_button(&mut roles, &[accent]);
+        }
+        if family == ThemeFamily::Preset(ProfileColor::Neutral) {
+            let [rest, hover, pressed] = if dark {
+                [0x81A8FD, 0x9BBAFD, 0x6B96F5]
+            } else {
+                [0x0066FF, 0x0052CC, 0x0047B3]
+            };
+            roles.go_button = RgbaColor::hex(rest);
+            roles.go_button_hover = RgbaColor::hex(hover);
+            roles.go_button_pressed = RgbaColor::hex(pressed);
+        }
+        Theme {
+""",
+    )
+    # Continue, Sign in and Create account match the Go button.
+    tree.replace(
+        "crates/ardia-ui/src/onboarding/parts.rs",
+        "        actions.no_thanks_text = p.text_tab;\n",
+        "        actions.no_thanks_text = p.text_tab;\n"
+        "        actions.primary = p.go;\n"
+        "        actions.primary_hover = p.go_hover;\n"
+        "        actions.primary_text = p.on_go;\n",
+    )
+
+
+def syba_addresses(tree):
+    """Built-in pages read syba:// wherever an address shows, and syba:// works when typed. Inside it stays ardia://,
+    so saved tabs, history and plugins keep working."""
+    url = "crates/ardia-omnibox/src/url.rs"
+    tree.replace(url, "const KNOWN_SCHEMES: [&str; 28] = [", "const KNOWN_SCHEMES: [&str; 29] = [")
+    tree.replace(url, '    "ardia",\n    "chrome",\n', '    "ardia",\n    "syba",\n    "chrome",\n')
+    tree.replace(
+        url,
+        "pub fn display_url(url: &str) -> String {\n    let mut shown = url_for_display(url);\n",
+        """pub fn shown_address(address: String) -> String {
+    let (view_source, rest) = match address.strip_prefix("view-source:") {
+        Some(rest) => ("view-source:", rest),
+        None => ("", address.as_str()),
+    };
+    match rest.strip_prefix("ardia://") {
+        Some(page) => format!("{view_source}syba://{page}"),
+        None => address,
+    }
+}
+
+pub fn display_url(url: &str) -> String {
+    let mut shown = shown_address(url_for_display(url));
+""",
+    )
+    tree.replace(
+        url,
+        "    if let Some(app) = app_url_origin(url) {\n        return app;\n",
+        "    if let Some(app) = app_url_origin(url) {\n        return shown_address(app);\n",
+    )
+    tree.replace(
+        url,
+        '    if let Some(app) = split_app(url, APP_SCHEME).or_else(|| split_app(url, "chrome")) {\n',
+        '    if let Some(app) = [APP_SCHEME, "chrome", "syba"]\n'
+        "        .into_iter()\n"
+        "        .find_map(|scheme| split_app(url, scheme))\n    {\n",
+    )
+    tree.replace(
+        url,
+        'breadcrumb_host(input), "view-source:ardia://version"',
+        'breadcrumb_host(input), "view-source:syba://version"',
+    )
+    tree.replace(
+        url,
+        '        assert_eq!(display_url("ardia://settings/"), "ardia://settings");\n',
+        '        assert_eq!(display_url("ardia://settings/"), "syba://settings");\n'
+        '        assert_eq!(fixup_url("syba://settings"), Some("ardia://settings".into()));\n',
+    )
+    tree.replace(
+        "crates/ardia-ui/src/content/toolbar.rs",
+        "let full = ardia_state::omnibox::url::url_for_display(url);",
+        "let full = ardia_state::omnibox::url::shown_address(\n"
+        "            ardia_state::omnibox::url::url_for_display(url),\n        );",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/window/page_overlays.rs",
+        "        to_app_url(url)\n    };\n    decode_uri(&shown)",
+        "        ardia_state::omnibox::url::shown_address(to_app_url(url))\n    };\n    decode_uri(&shown)",
+    )
+    tree.replace(
+        "crates/ardia-state/src/tabs.rs",
+        "        if let Some(app) = app_url_origin(&self.url) {\n            return app;\n",
+        "        if let Some(app) = app_url_origin(&self.url) {\n"
+        "            return crate::omnibox::url::shown_address(app);\n",
+    )
+    tree.replace(
+        "crates/ardia-ui/src/pages/history_model.rs",
+        "    if let Some(origin) = app_url_origin(url) {\n        return origin;\n",
+        "    if let Some(origin) = app_url_origin(url) {\n"
+        "        return ardia_state::omnibox::url::shown_address(origin);\n",
+    )
+    tree.replace("crates/ardia-state/src/tabs.rs", 'app.label(), "ardia://settings"', 'app.label(), "syba://settings"')
+    tree.replace(
+        "crates/ardia-ui/src/pages/history_model.rs",
+        'host_label("ardia://settings/tabs"), "ardia://settings"',
+        'host_label("ardia://settings/tabs"), "syba://settings"',
+    )
+    tree.replace(
+        "crates/ardia-app/assets/meadow/index.html",
+        '<span class="wordmark">Ardia</span>',
+        '<span class="wordmark">SYBA</span>',
+    )
+
+
 def overlay(tree):
     source = ROOT / "overlay"
     for path in sorted(source.rglob("*")):
@@ -659,8 +838,12 @@ def main():
     shield(tree)
     page_names(tree)
     watch(tree)
+    agent_guard(tree)
+    insecure_page(tree)
     account(tree)
     setup_screen(tree)
+    syba_blue(tree)
+    syba_addresses(tree)
     overlay(tree)
     subprocess.run([sys.executable, str(HERE / "icons.py"), str(root)], check=True)
     left = subprocess.run(

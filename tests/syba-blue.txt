@@ -1,0 +1,18 @@
++        if family == ThemeFamily::Preset(ProfileColor::Neutral) {
++            let [rest, hover, pressed] = if dark {
++                [0x81A8FD, 0x9BBAFD, 0x6B96F5]
++            } else {
++                [0x0066FF, 0x0052CC, 0x0047B3]
++            };
++            roles.go_button = RgbaColor::hex(rest);
++            roles.go_button_hover = RgbaColor::hex(hover);
++            roles.go_button_pressed = RgbaColor::hex(pressed);
++        }
+-    ring_radio_on: DARK_BASE.text,
++    ring_radio_on: hex(0x81A8FD),
+-    accent: hex(0x6395FC),
++    accent: hex(0x0066FF),
+-    ring_radio_on: LIGHT_BASE.text,
++    ring_radio_on: hex(0x0066FF),
+-    command_bar_cursor_search: hex(0x6395FC),
++    command_bar_cursor_search: hex(0x0066FF),

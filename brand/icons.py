@@ -49,4 +49,23 @@ dark = """                front: [
 light = dark.replace("0.34)", "0.86)").replace("0.24)", "0.80)").replace("0.17)", "0.74)").replace("0.14)", "0.68)")
 if text.count(dark) != 1:
     sys.exit("icons.py: the dark mark's colors moved in winter_icon.rs")
-mark.write_text(text.replace(dark, light))
+text = text.replace(dark, light)
+# The white profile has no color of its own, so its New Tab wordmark is SYBA blue. Other profiles keep their tint.
+call = "WinterMarkLayer::Front => (self.front_defs(), self.front_elements()),"
+if text.count(call) != 1:
+    sys.exit("icons.py: the New Tab mark moved in winter_icon.rs")
+mark.write_text(text.replace(call, """WinterMarkLayer::Front if self.neutral => {
+                let (front, deep) = if self.dark {
+                    (["#81A8FD", "#81A8FD", "#9BBAFD", "#9BBAFD"], "#6B96F5")
+                } else {
+                    (["#0066FF", "#0066FF", "#1A75FF", "#3385FF"], "#0052CC")
+                };
+                let blue = Self {
+                    front: front.map(str::to_owned),
+                    front_deep: deep.to_owned(),
+                    front_rim_mid: front[0].to_owned(),
+                    ..self.clone()
+                };
+                (blue.front_defs(), blue.front_elements())
+            }
+            WinterMarkLayer::Front => (self.front_defs(), self.front_elements()),"""))

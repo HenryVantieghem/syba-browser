@@ -32,6 +32,7 @@ has changed it.
 | `DESIGN.md` | The design system: Ardia's, and the few things that are SYBA's |
 | `overlay/` | New source files: the protection, the watcher, the sign-in step |
 | `shield/` | Builds the protection into the app |
+| `phone/` | Turns a checkout of Ardia into SYBA's iPhone browser, with SYBA's scam check on every address |
 | `agent/` | Packs Ardia's agent command for this browser and adds `syba check` and `syba safety` |
 | `scripts/` | Compiles, packages, signs and releases the Mac app; `release-when-compiled.sh` does it from a cloud compile |
 | `.github/workflows/windows.yml` | Builds and tests the Windows installer |
@@ -50,6 +51,19 @@ scripts/package-mac.sh ardia protection-source out
 ```
 
 The result is a test copy, signed for your Mac only.
+
+## Build the iPhone browser
+
+It needs iOS 26 and SYBA's private check rules, so only SYBA can build it as it is. It isn't in the App Store yet.
+
+```sh
+rustup target add aarch64-apple-ios-sim
+python3 phone/apply.py ardia-phone <syba-ios checkout> <syba-chrome-extension checkout>  # a second clean checkout of Ardia
+ARDIA_MOBILE_SIM_ONLY=1 ardia-phone/scripts/mobile/build-core.sh
+xcodebuild -project ardia-phone/apps/iphone/Ardia.xcodeproj -scheme Ardia -configuration Debug \
+  -destination "generic/platform=iOS Simulator" -packageAuthorizationProvider netrc -skipMacroValidation \
+  -skipPackagePluginValidation ARCHS=arm64 ARDIA_MOBILE_SIM_ONLY=1 build
+```
 
 ## Licence
 

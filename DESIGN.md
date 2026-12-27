@@ -22,6 +22,7 @@ file differs from Ardia's in anything but the product's name and the blue listed
 | Setup screens | A tile that stands for two browsers shows both icons (Brave or Edge). Quiet labels use tab text, not secondary |
 | AI agents | Settings › General › Protection has one row, "Keep AI agents away from sensitive sites", with Ardia's switch and explanation. When it stops a program, Ardia's own notice says which site was the reason |
 | Sites without encryption | The engine's full-page warning, never a blank page |
+| iPhone | Ardia's iPhone app. It starts in Blue instead of Plum, and on that color buttons are `#0066FF` with white text, or `#81A8FD` with black text in dark mode. The stopped page has a red mark, says what and why, and Back to Safety is its only filled button |
 
 ## Principles
 

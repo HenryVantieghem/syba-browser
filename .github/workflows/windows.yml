@@ -90,11 +90,13 @@ jobs:
           rustup target add "$TARGET"
           cargo build --locked --release -p ardia-app-host --target "$TARGET"
           pwsh -NoProfile -File scripts/windows/update-verify.ps1 -Cpu x64 -Out "$RUNNER_TEMP/verify"
+      # No precompiled uBlock lists: Ardia's step only knows uBlock's own defaults and stops at the lists SYBA adds.
+      # uBlock compiles all of them at the first start, as in the Mac app.
       - name: Assemble
         shell: pwsh
         run: |
           $t = $env:RUNNER_TEMP
-          & "$t/ardia/scripts/windows/assemble-gpui.ps1" -Engine "$t/engine" -AppDll "$t/ardia/target/$env:TARGET/release/ardia_app_host.dll" -UboDir "$t/ubo/ubo/ext" -UpdateVerify "$t/verify/ardia-update-verify.exe" -Out "$t/SYBA" -Shippable -Version $env:VERSION -Build $env:BUILD
+          & "$t/ardia/scripts/windows/assemble-gpui.ps1" -Engine "$t/engine" -AppDll "$t/ardia/target/$env:TARGET/release/ardia_app_host.dll" -UboDir "$t/ubo/ubo/ext" -NoUboSeed -UpdateVerify "$t/verify/ardia-update-verify.exe" -Out "$t/SYBA" -Shippable -Version $env:VERSION -Build $env:BUILD
           Copy-Item -Recurse "$t/syba-shield" "$t/SYBA/Resources/Extensions/syba-shield"
           & "$t/ardia/scripts/windows/dependency-check.ps1" -App "$t/SYBA"
       - name: Open it and load pages

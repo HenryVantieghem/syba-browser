@@ -230,8 +230,8 @@ def windows_installer(tree):
     tree.replace(installer, "AppId={{47A92F18-32B0-4548-A1EF-72C217FE1836}", "AppId={{" + BRAND["windows_guid"] + "}")
     tree.replace(installer, "AppPublisherURL=https://ardia.dev", f"AppPublisherURL={BRAND['home']}")
     tree.replace(installer, "AppSupportURL=https://github.com/ardia-browser/ardia/issues", f"AppSupportURL={BRAND['support']}")
-    kept = re.compile(r"(Ardia\.build\.json|Ardia\.test-build|installer\\Ardia\.iss|inputs\\Ardia\.ico)")
-    files = [*sorted((tree.root / folder).glob("*.ps1")), tree.path(installer), tree.path(f"{folder}/release-files.ps1")]
+    kept = re.compile(r"(Ardia\.build\.json|Ardia\.test-build|Ardia\.iss|inputs\\Ardia\.ico)")
+    files = [*sorted((tree.root / folder).glob("*.ps1")), *sorted((tree.root / folder / "installer").glob("*.ps1")), tree.path(installer), tree.path(f"{folder}/release-files.ps1")]
     for path in dict.fromkeys(files):
         parts = kept.split(path.read_text())
         for index in range(0, len(parts), 2):
@@ -247,7 +247,12 @@ def windows_installer(tree):
         tree.replace(f"{folder}/{script}", '$hello.app -ne "SYBA"', '$hello.app -ne "Ardia"')
     tree.replace(f"{folder}/smoke-gpui.ps1", "expected SYBA\"", "expected Ardia\"")
     check = f"{folder}/installer-check.ps1"
-    tree.replace(check, "{47A92F18-32B0-4548-A1EF-72C217FE1836}", "{" + BRAND["windows_guid"] + "}")
+    blocked = f"{folder}/installer/blocked.test.ps1"
+    for script in (check, blocked):
+        tree.replace(script, "{47A92F18-32B0-4548-A1EF-72C217FE1836}", "{" + BRAND["windows_guid"] + "}")
+    # That check lists the folder by name, and SYBA.exe sorts after the other files where Ardia.exe came first.
+    tree.replace(blocked, '"SYBA.exe, ArdiaApp.dll"', '"ArdiaApp.dll, SYBA.exe"')
+    tree.replace(blocked, '"SYBA.exe, ArdiaApp.dll, reopened.txt"', '"ArdiaApp.dll, reopened.txt, SYBA.exe"')
     tree.replace(check, '"SYBA.lnk"', f'"{APP}.lnk"')
     tree.replace(check, '$installed.DisplayName -ne "SYBA"', f'$installed.DisplayName -ne "{APP}"')
     tree.replace("scripts/verify-packaged-features.mjs", '["Ardia.exe"]', '["SYBA.exe"]')

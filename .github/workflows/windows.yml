@@ -109,9 +109,16 @@ jobs:
       - name: Install and uninstall it
         shell: pwsh
         run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/installer-check.ps1" -Setup "$env:RUNNER_TEMP/installer/SYBA-Browser-Setup-x64.exe"'
+      # Since 0.2.53 Ardia's release-files.ps1 also packs crash symbols. SYBA keeps none, so the files get their names here.
       - name: Name the release files
         shell: pwsh
-        run: '& "$env:RUNNER_TEMP/ardia/scripts/windows/release-files.ps1" -Installer "$env:RUNNER_TEMP/installer" -Identity "$env:RUNNER_TEMP/SYBA/Ardia.build.json" -Cpu x64 -Out "$env:RUNNER_TEMP/release"'
+        run: |
+          $t = $env:RUNNER_TEMP
+          $made = Get-Content "$t/SYBA/Ardia.build.json" -Raw | ConvertFrom-Json
+          if ("$($made.version) $($made.build)" -ne "${env:VERSION} ${env:BUILD}") { throw "the build says $($made.version) ($($made.build))" }
+          New-Item -ItemType Directory -Force "$t/release" | Out-Null
+          Copy-Item "$t/installer/SYBA-Browser-Setup-x64.exe" "$t/release/SYBA-Browser-${env:VERSION}-windows-x64-setup.exe"
+          Copy-Item "$t/SYBA/Ardia.build.json" "$t/release"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: SYBA-Browser-windows-x64
